@@ -1,1 +1,1 @@
-# entitlments
+# entitlements
