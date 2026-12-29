@@ -1,0 +1,46 @@
+plugins {
+    id 'java'
+    alias libs.plugins.spring.boot
+    alias libs.plugins.spring.dependency.management
+}
+
+description = 'IAS Entitlement & Policy Platform API Service (Pure Java 25, Spring Boot 4.2.0, Spring Security 7.2.0)'
+
+dependencies {
+    // Pure Java 25 contract ONLY — entitlement-mappings-kotlin is NEVER on the compile/runtime classpath;
+    // it is loaded dynamically from policy.jar.path via URLClassLoader.
+    implementation project(':entitlement-contract')
+
+    implementation libs.spring.boot.starter.web
+    implementation libs.spring.boot.starter.security
+    implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.liquibase
+    implementation libs.springdoc.openapi.starter.webmvc.ui
+
+    // H2 for local & test profiles; Oracle JDBC for prod / openshift
+    runtimeOnly libs.h2
+    runtimeOnly libs.ojdbc11
+
+    testImplementation libs.spring.boot.starter.test
+    testImplementation libs.spring.boot.starter.webmvc.test
+    testImplementation libs.spring.security.test
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+// Ensure the compiled Kotlin DSL policy JAR + .sha256 are built before running or testing api-service locally
+tasks.named('test') {
+    dependsOn ':entitlement-mappings-kotlin:assemble'
+}
+
+tasks.named('bootRun') {
+    dependsOn ':entitlement-mappings-kotlin:assemble'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
