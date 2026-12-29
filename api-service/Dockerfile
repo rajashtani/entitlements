@@ -14,16 +14,16 @@ FROM eclipse-temurin:25-jdk AS builder
 WORKDIR /workspace
 
 # Copy Gradle wrapper and build metadata first to maximize layer caching
-COPY gradlew gradlew.bat settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradlew gradlew.bat settings.gradle build.gradle gradle.properties ./
 COPY gradle ./gradle
 
 # Ensure wrapper is executable
 RUN chmod +x gradlew
 
 # Copy module build scripts
-COPY entitlement-contract/build.gradle.kts ./entitlement-contract/
-COPY api-service/build.gradle.kts ./api-service/
-COPY entitlement-mappings-kotlin/build.gradle.kts ./entitlement-mappings-kotlin/
+COPY entitlement-contract/build.gradle ./entitlement-contract/
+COPY api-service/build.gradle ./api-service/
+COPY entitlement-mappings-kotlin/build.gradle ./entitlement-mappings-kotlin/
 
 # Copy source code for api-service and its compile-time contract only
 COPY entitlement-contract/src ./entitlement-contract/src
