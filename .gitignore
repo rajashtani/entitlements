@@ -1,0 +1,89 @@
+# =============================================================================
+# Gradle / Kotlin / JVM
+# =============================================================================
+.gradle/
+.kotlin/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+out/
+
+# Keep Gradle Wrapper JAR tracked while ignoring other compiled archives
+*.jar
+*.war
+*.nar
+*.ear
+!gradle/wrapper/gradle-wrapper.jar
+
+# JVM crash logs & heap dumps
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# =============================================================================
+# Node.js / TypeScript / Vite / Module Federation (web-ui, mfe-admin-ui)
+# =============================================================================
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+
+# Module Federation generated types & cache
+@mf-types/
+.mf/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+
+# Package manager logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# =============================================================================
+# Environment & Secrets
+# =============================================================================
+.env
+.env.local
+.env.*.local
+!.env.example
+*.pem
+*.key
+
+# =============================================================================
+# IDEs & Editors
+# =============================================================================
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# VS Code
+.vscode/
+
+# Eclipse / Java Language Server
+.classpath
+.project
+.settings/
+.factorypath
+
+# Vim / Emacs / Swap files
+*~
+*.swp
+*.swo
+
+# =============================================================================
+# OS, Logs & Temporary Files
+# =============================================================================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+*.log
+tmp/
+temp/

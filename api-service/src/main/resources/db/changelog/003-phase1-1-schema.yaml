@@ -1,0 +1,338 @@
+databaseChangeLog:
+  - changeSet:
+      id: 010-extend-mfe-data-groups
+      author: ias-platform
+      changes:
+        - addColumn:
+            tableName: mfe_data_groups
+            columns:
+              - column:
+                  name: group_code
+                  type: VARCHAR(64)
+              - column:
+                  name: version
+                  type: INT
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: parent_group_id
+                  type: VARCHAR(64)
+              - column:
+                  name: is_reusable
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_firm_id
+                  type: VARCHAR(128)
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - sql:
+            sql: UPDATE mfe_data_groups SET group_code = id WHERE group_code IS NULL
+        - addNotNullConstraint:
+            tableName: mfe_data_groups
+            columnName: group_code
+            columnDataType: VARCHAR(64)
+        - addForeignKeyConstraint:
+            baseTableName: mfe_data_groups
+            baseColumnNames: parent_group_id
+            referencedTableName: mfe_data_groups
+            referencedColumnNames: id
+            constraintName: fk_data_group_parent
+
+  - changeSet:
+      id: 011-create-mfe-data-group-items
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: mfe_data_group_items
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: data_group_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_dg_items_data_group
+                    references: mfe_data_groups(id)
+              - column:
+                  name: static_data_type
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: static_data_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_dg_items_group
+            tableName: mfe_data_group_items
+            columns:
+              - column:
+                  name: data_group_id
+
+  - changeSet:
+      id: 012-extend-mfe-user-data-group-assignments
+      author: ias-platform
+      changes:
+        - addColumn:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column:
+                  name: target_type
+                  type: VARCHAR(16)
+                  defaultValue: "USER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subset_item_ids_json
+                  type: VARCHAR(4000)
+        - dropNotNullConstraint:
+            tableName: mfe_user_data_group_assignments
+            columnName: user_id
+            columnDataType: VARCHAR(64)
+
+  - changeSet:
+      id: 013-create-firm-settings
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: firm_settings
+            columns:
+              - column:
+                  name: firm_id
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: firm_name
+                  type: VARCHAR(256)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: region
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: eems_group
+                  type: VARCHAR(64)
+                  defaultValue: "debt_issuance_ext"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_checker_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_by
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 014-create-mfe-user-access-status
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: mfe_user_access_status
+            columns:
+              - column:
+                  name: user_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: external_firm
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_disabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: disabled_by
+                  type: VARCHAR(64)
+              - column:
+                  name: disabled_at
+                  type: TIMESTAMP
+
+  - changeSet:
+      id: 015-create-workflows-and-entitlement-definitions
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: workflows
+            columns:
+              - column:
+                  name: workflow_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: code
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_workflows_code
+              - column:
+                  name: name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - createTable:
+            tableName: entitlement_definitions
+            columns:
+              - column:
+                  name: entitlement_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: workflow_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_ent_def_workflow
+                    references: workflows(workflow_id)
+              - column:
+                  name: code
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_ent_def_code
+              - column:
+                  name: description
+                  type: VARCHAR(256)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 016-create-firm-and-user-entitlements
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: firm_entitlements
+            columns:
+              - column:
+                  name: firm_id
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_firm_entitlements
+                    nullable: false
+                    foreignKeyName: fk_firm_ent_firm
+                    references: firm_settings(firm_id)
+              - column:
+                  name: entitlement_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_firm_entitlements
+                    nullable: false
+                    foreignKeyName: fk_firm_ent_def
+                    references: entitlement_definitions(entitlement_id)
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_id
+                  type: VARCHAR(64)
+        - createTable:
+            tableName: user_entitlements
+            columns:
+              - column:
+                  name: user_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_user_entitlements
+                    nullable: false
+              - column:
+                  name: firm_id
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: true
+                    foreignKeyName: fk_user_ent_firm
+                    references: firm_settings(firm_id)
+              - column:
+                  name: entitlement_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_user_entitlements
+                    nullable: false
+                    foreignKeyName: fk_user_ent_def
+                    references: entitlement_definitions(entitlement_id)
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_id
+                  type: VARCHAR(64)

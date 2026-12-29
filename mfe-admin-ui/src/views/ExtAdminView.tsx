@@ -1,0 +1,651 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AdminApiClient } from '../api/adminApi';
+import type {
+  DataGroup,
+  EntitlementDefinition,
+  FirmEntitlementsResponse,
+  FirmSummary,
+  PendingApprovalItem,
+  UserSearchResult,
+} from '../types/admin';
+import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
+import { FirmUsersAndSubsetsWidget } from '../components/FirmUsersAndSubsetsWidget';
+import { ModalShell } from '../components/ModalShell';
+import { StatusBadge } from '../components/StatusBadge';
+
+export type ExtAdminTabKey = 'users' | 'preferences' | 'approvals';
+export type ReportDeliveryMode = 'EMAIL_PDF' | 'PORTAL_CSV' | 'SFTP';
+
+const REPORT_DELIVERY_LABELS: Record<ReportDeliveryMode, string> = {
+  EMAIL_PDF: 'End-of-Day Treasury PDF (Email)',
+  PORTAL_CSV: 'Portal Download Only (CSV / Excel)',
+  SFTP: 'Automated Settlement Feed (SFTP)',
+};
+
+export interface ExtAdminViewProps {
+  api: AdminApiClient;
+  loginId: string;
+  externalFirm: string;
+  mode?: 'edit' | 'readonly';
+}
+
+export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
+  api,
+  loginId,
+  externalFirm,
+  mode = 'edit',
+}) => {
+  const isReadOnly = mode === 'readonly';
+
+  const [activeTab, setActiveTab] = useState<ExtAdminTabKey>('users');
+  const [firmSettings, setFirmSettings] = useState<FirmSummary | null>(null);
+  const [firmCeiling, setFirmCeiling] = useState<FirmEntitlementsResponse | null>(null);
+  const [firmGroups, setFirmGroups] = useState<DataGroup[]>([]);
+  const [firmUsers, setFirmUsers] = useState<UserSearchResult[]>([]);
+  const [catalog, setCatalog] = useState<EntitlementDefinition[]>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalItem[]>([]);
+
+  // Firm-wide MFE-local preferences (outside EEMS)
+  const [savedReportDeliveryMode, setSavedReportDeliveryMode] =
+    useState<ReportDeliveryMode>('EMAIL_PDF');
+  const [draftReportDeliveryMode, setDraftReportDeliveryMode] =
+    useState<ReportDeliveryMode>('EMAIL_PDF');
+
+  // Modals
+  const [confirmDisableUser, setConfirmDisableUser] = useState<UserSearchResult | null>(null);
+  const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const loadRequestIdRef = useRef(0);
+
+  // Reset tab, modals, banner, cached tenant data, and local firm preference state when tenant firm changes
+  useEffect(() => {
+    setActiveTab('users');
+    setConfirmDisableUser(null);
+    setSelectedApproval(null);
+    setBanner(null);
+    setFirmSettings(null);
+    setFirmCeiling(null);
+    setFirmGroups([]);
+    setFirmUsers([]);
+    setCatalog([]);
+    setPendingApprovals([]);
+    setLoading(Boolean(externalFirm));
+    setSavedReportDeliveryMode('EMAIL_PDF');
+    setDraftReportDeliveryMode('EMAIL_PDF');
+  }, [externalFirm]);
+
+  const loadFirmWorkspace = useCallback(async () => {
+    if (!externalFirm) return;
+    const requestId = ++loadRequestIdRef.current;
+    setLoading(true);
+    try {
+      const [settings, ceiling, groups, users, catRes, approvals] = await Promise.all([
+        api.getFirmSettings(externalFirm),
+        api.getFirmEntitlements(externalFirm),
+        api.listDataGroups(),
+        api.listFirmUsers(externalFirm),
+        api.getEntitlementCatalog(),
+        api.listPendingApprovals(),
+      ]);
+      if (requestId !== loadRequestIdRef.current) return;
+      setFirmSettings(settings);
+      setFirmCeiling(ceiling);
+      setFirmGroups(groups);
+      setFirmUsers(users);
+      setCatalog(catRes.entitlements);
+      setPendingApprovals(approvals);
+    } catch (err) {
+      if (requestId !== loadRequestIdRef.current) return;
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to load firm admin workspace',
+      });
+    } finally {
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [api, externalFirm]);
+
+  useEffect(() => {
+    void loadFirmWorkspace();
+  }, [loadFirmWorkspace]);
+
+  // Guard against remaining on Pending Approvals tab if GIDA disables 4-eyes for the firm
+  useEffect(() => {
+    if (firmSettings && !firmSettings.makerCheckerEnabled && activeTab === 'approvals') {
+      setActiveTab('users');
+    }
+  }, [firmSettings, activeTab]);
+
+  const handleConfirmDisable = async () => {
+    if (isReadOnly || !confirmDisableUser) return;
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await api.disableUser(confirmDisableUser.loginId);
+      setConfirmDisableUser(null);
+      setBanner({
+        type: 'success',
+        text: `Proactively disabled '${res.userId}' from IAS portal access (is_disabled = true). All capabilities now fail-closed with USER_DISABLED_BY_FIRM_ADMIN.`,
+      });
+      await loadFirmWorkspace();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to disable user',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleApprove = async (recordId: string) => {
+    if (isReadOnly) return;
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await api.approveRecord(recordId);
+      setSelectedApproval(null);
+      setBanner({
+        type: 'success',
+        text: `Approved '${res.recordId}' -> promoted to ACTIVE.`,
+      });
+      await loadFirmWorkspace();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Approval failed',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReject = async (recordId: string) => {
+    if (isReadOnly) return;
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await api.rejectRecord(recordId);
+      setSelectedApproval(null);
+      setBanner({
+        type: 'success',
+        text: `Rejected pending request '${res.recordId}'.`,
+      });
+      await loadFirmWorkspace();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Rejection failed',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const firmDisplayName = firmSettings?.firmName ?? externalFirm;
+  const makerCheckerOn = firmSettings?.makerCheckerEnabled ?? false;
+  const fourEyesBadge = firmSettings
+    ? {
+        status: firmSettings.makerCheckerEnabled ? 'PENDING_APPROVAL' : 'ACTIVE',
+        shortLabel: firmSettings.makerCheckerEnabled
+          ? 'Firm 4-Eyes: ON (SOD-02 Required)'
+          : 'Firm 4-Eyes: OFF (Immediate Activation)',
+        summaryLabel: firmSettings.makerCheckerEnabled
+          ? '4-Eyes ON (SOD-02 Required)'
+          : '4-Eyes OFF (Immediate Activation)',
+      }
+    : {
+        status: 'INACTIVE',
+        shortLabel: loading ? 'Firm 4-Eyes: Loading…' : 'Firm 4-Eyes: Unavailable',
+        summaryLabel: loading ? 'Loading policy…' : 'Unavailable',
+      };
+  const isPreferencesDirty =
+    !isReadOnly && draftReportDeliveryMode !== savedReportDeliveryMode;
+
+  const handleSaveFirmPreferences = () => {
+    if (isReadOnly || !isPreferencesDirty) return;
+    setSavedReportDeliveryMode(draftReportDeliveryMode);
+    setBanner({
+      type: 'success',
+      text: `Updated MFE-local Report Delivery & UI Preferences for '${firmDisplayName}' to '${REPORT_DELIVERY_LABELS[draftReportDeliveryMode]}'.`,
+    });
+  };
+
+  const firmAllowedDefinitionsCount = useMemo(() => {
+    if (!firmCeiling) return 0;
+    const allowedSet = new Set(firmCeiling.activeEntitlements);
+    return catalog.filter((d) => d.active && allowedSet.has(d.code)).length;
+  }, [catalog, firmCeiling]);
+
+  const unmappedCeilingCount = useMemo(() => {
+    if (!firmCeiling) return 0;
+    const activeCatalogCodes = new Set(catalog.filter((d) => d.active).map((d) => d.code));
+    return new Set(firmCeiling.activeEntitlements.filter((c) => !activeCatalogCodes.has(c))).size;
+  }, [catalog, firmCeiling]);
+
+  const pendingCeilingChangesCount = useMemo(() => {
+    if (!firmCeiling) return 0;
+    return firmCeiling.pendingAdditions.length + firmCeiling.pendingRemovals.length;
+  }, [firmCeiling]);
+
+  const activeFirmGroupsCount = useMemo(
+    () => firmGroups.filter((g) => g.isActive && g.status === 'ACTIVE').length,
+    [firmGroups]
+  );
+
+  const activeUsersCount = useMemo(
+    () => firmUsers.filter((u) => !u.isDisabled).length,
+    [firmUsers]
+  );
+
+  const disabledUsersCount = firmUsers.length - activeUsersCount;
+
+  const effectiveTab: ExtAdminTabKey =
+    !makerCheckerOn && activeTab === 'approvals' ? 'users' : activeTab;
+
+  return (
+    <div className="space-y-5" data-testid="ext-admin-view">
+      {/* Top Workspace Navigation Bar */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 shadow-xs"
+        style={{
+          backgroundColor: 'var(--org-surface-card)',
+          borderColor: 'var(--org-border-color)',
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="ext-tab-users"
+            onClick={() => setActiveTab('users')}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              effectiveTab === 'users'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Firm Users &amp; Subsets ({firmUsers.length})
+          </button>
+
+          <button
+            type="button"
+            data-testid="ext-tab-preferences"
+            onClick={() => setActiveTab('preferences')}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              effectiveTab === 'preferences'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <span>Firm Preferences</span>
+            {isPreferencesDirty && (
+              <span
+                className="h-2 w-2 rounded-full bg-amber-400"
+                title="Unsaved firm preference changes"
+                aria-label="Unsaved firm preference changes"
+              />
+            )}
+          </button>
+
+          {makerCheckerOn && (
+            <button
+              type="button"
+              data-testid="ext-tab-approvals"
+              onClick={() => setActiveTab('approvals')}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                effectiveTab === 'approvals'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <span>Pending Approvals</span>
+              <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                {pendingApprovals.length}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
+            Tenant: {firmDisplayName}
+          </span>
+          <StatusBadge
+            status={fourEyesBadge.status}
+            label={fourEyesBadge.shortLabel}
+          />
+        </div>
+      </div>
+
+      {banner && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+            banner.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
+
+      {/* TAB 1: FIRM USERS & SUBSETS (MASTER-DETAIL WORKSPACE) */}
+      {effectiveTab === 'users' && (
+        <FirmUsersAndSubsetsWidget
+          api={api}
+          loginId={loginId}
+          externalFirm={externalFirm}
+          firmUsers={firmUsers}
+          loadingUsers={loading}
+          firmSettings={firmSettings}
+          firmCeiling={firmCeiling}
+          firmGroups={firmGroups}
+          catalog={catalog}
+          mode={mode}
+          submittingExternal={submitting}
+          onRequestDisableUser={(user) => setConfirmDisableUser(user)}
+          onDataChanged={loadFirmWorkspace}
+          onNotify={setBanner}
+        />
+      )}
+
+      {/* TAB 2: FIRM-WIDE REPORT DELIVERY & UI PREFERENCES + GOVERNANCE SUMMARY */}
+      {effectiveTab === 'preferences' && (
+        <div
+          className="space-y-5 rounded-xl border p-5 shadow-xs"
+          style={{
+            backgroundColor: 'var(--org-surface-card)',
+            borderColor: 'var(--org-border-color)',
+          }}
+          data-testid="firm-preferences-panel"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">
+                {firmDisplayName}{' '}
+                <span className="font-mono text-xs font-medium text-slate-500">
+                  ({externalFirm})
+                </span>
+              </h3>
+              {isReadOnly && (
+                <span className="rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                  Read-Only View
+                </span>
+              )}
+              {isPreferencesDirty && (
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Unsaved change
+                </span>
+              )}
+            </div>
+
+            {!isReadOnly && (
+              <div className="flex items-center gap-2">
+                {isPreferencesDirty && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftReportDeliveryMode(savedReportDeliveryMode)}
+                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!isPreferencesDirty}
+                  onClick={handleSaveFirmPreferences}
+                  className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--org-brand-primary)' }}
+                >
+                  Save Firm Preferences
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 text-xs">
+                <label
+                  htmlFor="firm-report-delivery-select"
+                  className="block font-semibold text-slate-900"
+                >
+                  Default Treasury &amp; Settlement Report Delivery Channel
+                </label>
+                <p className="text-slate-600">
+                  Applies across <strong>{firmDisplayName}</strong> portal users for scheduled
+                  end-of-day statements and settlement confirmations.
+                </p>
+              </div>
+
+              <select
+                id="firm-report-delivery-select"
+                disabled={isReadOnly}
+                value={isReadOnly ? savedReportDeliveryMode : draftReportDeliveryMode}
+                onChange={(e) =>
+                  setDraftReportDeliveryMode(e.target.value as ReportDeliveryMode)
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <option value="EMAIL_PDF">End-of-Day Treasury PDF (Email)</option>
+                <option value="PORTAL_CSV">Portal Download Only (CSV / Excel)</option>
+                <option value="SFTP">Automated Settlement Feed (SFTP)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Read-Only Firm Governance & Scope Summary */}
+          <div>
+            <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              GIDA-Managed Firm Governance &amp; Scope Summary (Read-Only)
+            </h4>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                <div className="font-semibold uppercase tracking-wide text-slate-500">
+                  Region &amp; Upstream EEMS Group
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2 font-semibold text-slate-900">
+                  {loading ? (
+                    <span className="text-slate-400">Loading…</span>
+                  ) : (
+                    <>
+                      <span>{firmSettings?.region ?? firmCeiling?.region ?? '—'}</span>
+                      <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+                        {firmSettings?.eemsGroup ?? firmCeiling?.eemsGroup ?? '—'}
+                      </code>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                <div className="font-semibold uppercase tracking-wide text-slate-500">
+                  Active Firm Entitlement Ceiling
+                </div>
+                <div className="mt-1 font-semibold text-slate-900">
+                  {loading ? (
+                    <span className="text-slate-400">Loading…</span>
+                  ) : !firmCeiling ? (
+                    <span className="text-slate-400">—</span>
+                  ) : (
+                    <>
+                      {firmAllowedDefinitionsCount} delegable capabilities
+                      {unmappedCeilingCount > 0 && (
+                        <span className="ml-1.5 font-normal text-slate-500">
+                          (+{unmappedCeilingCount} not in active catalog)
+                        </span>
+                      )}
+                      {pendingCeilingChangesCount > 0 && (
+                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {pendingCeilingChangesCount} pending
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                <div className="font-semibold uppercase tracking-wide text-slate-500">
+                  Assigned Firm Data Groups
+                </div>
+                <div className="mt-1 font-semibold text-slate-900">
+                  {loading ? (
+                    <span className="text-slate-400">Loading…</span>
+                  ) : (
+                    <>
+                      {activeFirmGroupsCount} active Data Group
+                      {activeFirmGroupsCount === 1 ? '' : 's'}
+                      {firmGroups.length !== activeFirmGroupsCount && (
+                        <span className="ml-1.5 font-normal text-slate-500">
+                          ({firmGroups.length} total)
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                <div className="font-semibold uppercase tracking-wide text-slate-500">
+                  Firm User Roster
+                </div>
+                <div className="mt-1 font-semibold text-slate-900">
+                  {loading ? (
+                    <span className="text-slate-400">Loading…</span>
+                  ) : (
+                    <>
+                      {firmUsers.length} total ({activeUsersCount} active
+                      {disabledUsersCount > 0 ? `, ${disabledUsersCount} disabled` : ''})
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: CONDITIONAL PENDING APPROVALS (maker_checker_enabled === true) */}
+      {effectiveTab === 'approvals' && makerCheckerOn && (
+        <div
+          className="overflow-hidden rounded-xl border shadow-xs"
+          style={{
+            backgroundColor: 'var(--org-surface-card)',
+            borderColor: 'var(--org-border-color)',
+          }}
+        >
+          {pendingApprovals.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              No pending approvals for <strong>{firmDisplayName}</strong>.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {pendingApprovals.map((item) => {
+                const isSelf =
+                  item.selfApprovalBlocked ||
+                  item.makerId.trim().toLowerCase() === loginId.trim().toLowerCase();
+                return (
+                  <div
+                    key={item.recordId}
+                    className="flex flex-wrap items-center justify-between gap-4 p-4 hover:bg-slate-50/70"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status="PENDING_APPROVAL" />
+                        <span className="text-sm font-semibold text-slate-900">{item.title}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {item.summary} &middot; Maker: <code>{item.makerId}</code>
+                        {!isReadOnly && isSelf && (
+                          <span className="ml-2 font-semibold text-amber-800">
+                            (SOD-02: Self-approval disabled)
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {isReadOnly ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedApproval(item)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Inspect Diff (Read-Only)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedApproval(item)}
+                        className="rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                      >
+                        Review &amp; Approve / Reject
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PROACTIVE DISABLE USER CONFIRMATION MODAL */}
+      <ModalShell
+        isOpen={Boolean(confirmDisableUser)}
+        onClose={() => setConfirmDisableUser(null)}
+        zIndexClass="z-50"
+        maxWidthClass="max-w-md"
+        testId="disable-user-modal"
+        badges={<StatusBadge status="DISABLED" label="Step 1 Proactive Portal Offboarding" />}
+        title={
+          confirmDisableUser
+            ? `Disable ${confirmDisableUser.firstName} ${confirmDisableUser.lastName} (${confirmDisableUser.loginId})?`
+            : ''
+        }
+        footer={
+          <div className="ml-auto flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setConfirmDisableUser(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting || isReadOnly}
+              onClick={() => void handleConfirmDisable()}
+              className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+            >
+              Confirm Immediate Disablement
+            </button>
+          </div>
+        }
+      >
+        {confirmDisableUser && (
+          <p className="text-xs leading-relaxed text-slate-600">
+            This immediately sets <code>mfe_user_access_status.is_disabled = true</code> and locks{' '}
+            <strong>{confirmDisableUser.loginId}</strong> out of all IAS operational and admin
+            capabilities fail-closed (<code>USER_DISABLED_BY_FIRM_ADMIN</code>) while GIDA
+            completes full enterprise offboarding.
+          </p>
+        )}
+      </ModalShell>
+
+      <ApprovalDiffModal
+        item={selectedApproval}
+        currentLoginId={loginId}
+        readOnly={isReadOnly}
+        submitting={submitting}
+        onApprove={(id) => void handleApprove(id)}
+        onReject={(id) => void handleReject(id)}
+        onClose={() => setSelectedApproval(null)}
+      />
+    </div>
+  );
+};

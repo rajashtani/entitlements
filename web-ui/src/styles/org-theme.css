@@ -1,0 +1,19 @@
+/*
+ * Swappable Organization Theme Placeholder (web-ui)
+ * -------------------------------------------------
+ * Imported FIRST before Tailwind CSS.
+ * To skin this portal with your firm's internal design system / widgets:
+ *   1. Import your firm CSS bundle here (e.g. @import "@firm/design-system/theme.css";)
+ *   2. Override the CSS custom properties below to match brand tokens.
+ */
+:root {
+  --org-brand-primary: #0f3d6e;
+  --org-brand-primary-hover: #154e8a;
+  --org-brand-accent: #1d6fa5;
+  --org-topbar-bg: #0b2545;
+  --org-topbar-text: #f8fafc;
+  --org-sidebar-bg: #ffffff;
+  --org-surface-bg: #f8fafc;
+  --org-surface-card: #ffffff;
+  --org-border-color: #e2e8f0;
+}

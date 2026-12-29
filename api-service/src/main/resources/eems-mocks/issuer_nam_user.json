@@ -1,0 +1,19 @@
+{
+  "headers": {
+    "UserType": "External",
+    "ExternalFirm": "Liberty_Capital_Corp",
+    "Region": "NAM",
+    "Application": "IAS",
+    "Product": ["Bond", "MTN", "Commercial_Paper"],
+    "Role": "ISSUER",
+    "Groups": ["debt_issuance_ext"]
+  },
+  "entitlements": {
+    "Dashboards": ["View"],
+    "Issuance_Mgmt": ["View"],
+    "Trade_Settlement_Mgmt": ["View"],
+    "Payments": ["View"],
+    "Ledger": ["View"],
+    "Reports": ["View"]
+  }
+}

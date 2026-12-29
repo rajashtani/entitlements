@@ -1,0 +1,24 @@
+# Root .dockerignore for building api-service from the repository root
+.git
+.gitignore
+.gradle
+.kotlin
+.idea
+.vscode
+*.iml
+build
+*/build
+docs
+prompts
+k8s
+web-ui
+mfe-admin-ui
+**/node_modules
+**/dist
+**/@mf-types
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

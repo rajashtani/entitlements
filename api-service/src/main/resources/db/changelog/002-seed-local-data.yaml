@@ -1,0 +1,161 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-seed-local-mfe-data-groups
+      author: ias-platform
+      context: local,test
+      changes:
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: name, value: "EMEA Standard Corporate Issuer" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: group_type, value: "ISSUER" }
+              - column: { name: allows_direct_issuance, valueBoolean: false }
+              - column: { name: placing_dealer_restricted, valueBoolean: false }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+              - column: { name: checker_id, value: "mfe_admin_biz_checker" }
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: name, value: "EMEA Non-EPIM Direct Issuance" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: group_type, value: "DIRECT_ISSUANCE" }
+              - column: { name: allows_direct_issuance, valueBoolean: true }
+              - column: { name: placing_dealer_restricted, valueBoolean: false }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+              - column: { name: checker_id, value: "mfe_admin_biz_checker" }
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: name, value: "EMEA Placing Dealer (Payment Restricted)" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: group_type, value: "DEALER" }
+              - column: { name: allows_direct_issuance, valueBoolean: false }
+              - column: { name: placing_dealer_restricted, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+              - column: { name: checker_id, value: "mfe_admin_biz_checker" }
+
+  - changeSet:
+      id: 007-seed-local-assignments
+      author: ias-platform
+      context: local,test
+      changes:
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-001" }
+              - column: { name: user_id, value: "issuer_emea_baseline" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-002" }
+              - column: { name: user_id, value: "issuer_emea_elevated" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: data_group_id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-003" }
+              - column: { name: user_id, value: "dealer_emea" }
+              - column: { name: external_firm, value: "Apex_Dealer_Bank" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-004" }
+              - column: { name: user_id, value: "bondholder_small" }
+              - column: { name: external_firm, value: "Nordic_Income_Fund" }
+              - column: { name: data_group_id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+
+  - changeSet:
+      id: 008-seed-local-elevations
+      author: ias-platform
+      context: local,test
+      changes:
+        - insert:
+            tableName: mfe_external_action_elevations
+            columns:
+              - column: { name: id, value: "ELV-001" }
+              - column: { name: user_id, value: "issuer_emea_elevated" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: module, value: "Issuance_Mgmt" }
+              - column: { name: action, value: "Create" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_ext" }
+              - column: { name: checker_id, value: "mfe_admin_ext_checker" }
+        - insert:
+            tableName: mfe_external_action_elevations
+            columns:
+              - column: { name: id, value: "ELV-002" }
+              - column: { name: user_id, value: "issuer_emea_elevated" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: module, value: "Trade_Settlement_Mgmt" }
+              - column: { name: action, value: "Check_L1" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_ext" }
+              - column: { name: checker_id, value: "mfe_admin_ext_checker" }
+        - insert:
+            tableName: mfe_external_action_elevations
+            columns:
+              - column: { name: id, value: "ELV-003" }
+              - column: { name: user_id, value: "issuer_emea_elevated" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: module, value: "Payments" }
+              - column: { name: action, value: "Check_L1" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_ext" }
+              - column: { name: checker_id, value: "mfe_admin_ext_checker" }
+
+  - changeSet:
+      id: 009-seed-local-four-eyes-workflows
+      author: ias-platform
+      context: local,test
+      changes:
+        - insert:
+            tableName: workflow_four_eyes_state
+            columns:
+              - column: { name: record_id, value: "TRD-2026-0001" }
+              - column: { name: module, value: "Trade_Settlement_Mgmt" }
+              - column: { name: maker_id, value: "ops_clerk" }
+              - column: { name: status, value: "PENDING_CHECK_L1" }
+        - insert:
+            tableName: workflow_four_eyes_state
+            columns:
+              - column: { name: record_id, value: "TRD-EPIM-9001" }
+              - column: { name: module, value: "Trade_Settlement_Mgmt" }
+              - column: { name: maker_id, value: "SYSTEM_EPIM" }
+              - column: { name: status, value: "PENDING_CHECK_L1" }
+        - insert:
+            tableName: workflow_four_eyes_state
+            columns:
+              - column: { name: record_id, value: "PAY-2026-0002" }
+              - column: { name: module, value: "Payments" }
+              - column: { name: maker_id, value: "ops_supervisor" }
+              - column: { name: status, value: "PENDING_CHECK_L1" }
+        - insert:
+            tableName: workflow_four_eyes_state
+            columns:
+              - column: { name: record_id, value: "DG-REQ-3001" }
+              - column: { name: module, value: "MFE_Admin" }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+              - column: { name: status, value: "PENDING_APPROVAL" }

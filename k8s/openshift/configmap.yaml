@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ias-entitlement-api-config
+  labels:
+    app: ias-entitlement-api
+    app.kubernetes.io/part-of: ias-entitlement-platform
+data:
+  SPRING_PROFILES_ACTIVE: "prod"
+  POLICY_JAR_PATH: "/opt/policies/entitlement-mappings.jar"
+  SERVER_PORT: "8080"
+  EEMS_BASE_URL: "https://eems.internal.firm/api/v1"
+  DB_URL: "jdbc:oracle:thin:@//oracle-host.internal.firm:1521/IAS_PDB"

@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: ias-entitlement-api
+  profiles:
+    default: local
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+server:
+  port: ${SERVER_PORT:8080}
+
+policy:
+  jar:
+    path: ${POLICY_JAR_PATH:../entitlement-mappings-kotlin/build/libs/entitlement-mappings.jar}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:h2:mem:ias_entitlement;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  liquibase:
+    contexts: local
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+---
+spring:
+  config:
+    activate:
+      on-profile: test
+  datasource:
+    url: jdbc:h2:mem:ias_entitlement_test;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  liquibase:
+    contexts: test
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod,openshift
+  datasource:
+    url: ${DB_URL:jdbc:oracle:thin:@//oracle-host:1521/IAS_PDB}
+    driver-class-name: oracle.jdbc.OracleDriver
+    username: ${DB_USERNAME:ias_entitlement}
+    password: ${DB_PASSWORD:}
+  liquibase:
+    contexts: prod
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+eems:
+  client:
+    base-url: ${EEMS_BASE_URL:https://eems.internal.firm/api/v1}

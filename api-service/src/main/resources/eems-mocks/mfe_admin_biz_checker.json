@@ -1,0 +1,14 @@
+{
+  "headers": {
+    "UserType": "Internal",
+    "FunctionalUnit": "OPERATIONS",
+    "Region": "EMEA",
+    "Application": "IAS",
+    "Product": ["Bond", "MTN", "Commercial_Paper"],
+    "Role": "MFE_ADMIN_BIZ",
+    "Groups": ["mfe_admin_biz"]
+  },
+  "entitlements": {
+    "MFE_Admin": ["Admin"]
+  }
+}

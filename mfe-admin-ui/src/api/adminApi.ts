@@ -1,0 +1,232 @@
+import type {
+  ApprovalActionResponse,
+  DataGroup,
+  DataGroupAssignment,
+  DataGroupAssignmentRequest,
+  DataGroupUpsertRequest,
+  DisableUserResponse,
+  EntitlementCatalogResponse,
+  FirmEntitlementsResponse,
+  FirmSummary,
+  PendingApprovalItem,
+  StaticDataItem,
+  StaticDataType,
+  UserEntitlementsResponse,
+  UserSearchResult,
+} from '../types/admin';
+
+export class AdminApiError extends Error {
+  readonly status: number;
+  readonly errorCode?: string;
+  readonly rule?: string;
+
+  constructor(message: string, status: number, errorCode?: string, rule?: string) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+    this.errorCode = errorCode;
+    this.rule = rule;
+  }
+}
+
+export interface AdminClientConfig {
+  loginId: string;
+  region?: string;
+  authHeaders?: Record<string, string>;
+  apiBaseUrl?: string;
+}
+
+export function createAdminApiClient(config: AdminClientConfig) {
+  const baseUrl = (config.apiBaseUrl ?? '').replace(/\/$/, '');
+
+  const buildHeaders = (hasJsonBody: boolean): Record<string, string> => {
+    const base: Record<string, string> = {
+      'X-User-LoginId': config.loginId,
+      'X-User-Location': config.region ?? 'EMEA',
+      'X-App-Name': 'IAS',
+      ...(config.authHeaders ?? {}),
+    };
+    if (hasJsonBody) {
+      base['Content-Type'] = 'application/json';
+    }
+    return base;
+  };
+
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const hasBody = Boolean(init?.body);
+    const res = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: {
+        ...buildHeaders(hasBody),
+        ...((init?.headers as Record<string, string> | undefined) ?? {}),
+      },
+    });
+
+    if (!res.ok) {
+      let detail = `Request failed (HTTP ${res.status})`;
+      let errorCode: string | undefined;
+      let rule: string | undefined;
+      try {
+        const errJson = (await res.json()) as Record<string, unknown>;
+        if (typeof errJson.reason === 'string' && errJson.reason) {
+          detail = errJson.reason;
+        } else if (typeof errJson.detail === 'string' && errJson.detail) {
+          detail = errJson.detail;
+        } else if (typeof errJson.title === 'string' && errJson.title) {
+          detail = errJson.title;
+        }
+        if (typeof errJson.errorCode === 'string') errorCode = errJson.errorCode;
+        if (typeof errJson.rule === 'string') rule = errJson.rule;
+      } catch {
+        // Ignore non-JSON body
+      }
+      throw new AdminApiError(detail, res.status, errorCode, rule);
+    }
+
+    if (res.status === 204) {
+      return undefined as T;
+    }
+    return (await res.json()) as T;
+  }
+
+  return {
+    getStaticData(type: StaticDataType, region?: string): Promise<StaticDataItem[]> {
+      const qs = region ? `?region=${encodeURIComponent(region)}` : '';
+      return request<StaticDataItem[]>(`/api/v1/static-data/${encodeURIComponent(type)}${qs}`);
+    },
+
+    getEntitlementCatalog(): Promise<EntitlementCatalogResponse> {
+      return request<EntitlementCatalogResponse>('/api/v1/entitlement-definitions');
+    },
+
+    searchUsers(query: string, userType?: string): Promise<UserSearchResult[]> {
+      const params = new URLSearchParams({ q: query });
+      if (userType) params.set('userType', userType);
+      return request<UserSearchResult[]>(`/api/v1/users/search?${params.toString()}`);
+    },
+
+    searchFirms(query: string): Promise<FirmSummary[]> {
+      const params = new URLSearchParams({ q: query });
+      return request<FirmSummary[]>(`/api/v1/firms/search?${params.toString()}`);
+    },
+
+    listFirms(): Promise<FirmSummary[]> {
+      return request<FirmSummary[]>('/api/v1/firms');
+    },
+
+    listFirmUsers(firmId: string): Promise<UserSearchResult[]> {
+      return request<UserSearchResult[]>(`/api/v1/firms/${encodeURIComponent(firmId)}/users`);
+    },
+
+    listDataGroups(
+      region?: string,
+      staticDataType?: StaticDataType,
+      query?: string
+    ): Promise<DataGroup[]> {
+      const params = new URLSearchParams();
+      if (region) params.set('region', region);
+      if (staticDataType) params.set('staticDataType', staticDataType);
+      if (query !== undefined) params.set('q', query);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return request<DataGroup[]>(`/api/v1/data-groups${qs}`);
+    },
+
+    createDataGroup(payload: DataGroupUpsertRequest): Promise<DataGroup> {
+      return request<DataGroup>('/api/v1/data-groups', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateDataGroup(id: string, payload: DataGroupUpsertRequest): Promise<DataGroup> {
+      return request<DataGroup>(`/api/v1/data-groups/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteDataGroup(id: string): Promise<void> {
+      return request<void>(`/api/v1/data-groups/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    deactivateDataGroup(id: string): Promise<DataGroup> {
+      return request<DataGroup>(`/api/v1/data-groups/${encodeURIComponent(id)}/deactivate`, {
+        method: 'POST',
+      });
+    },
+
+    getFirmSettings(firmId: string): Promise<FirmSummary> {
+      return request<FirmSummary>(`/api/v1/firms/${encodeURIComponent(firmId)}/settings`);
+    },
+
+    updateFirmSettings(firmId: string, makerCheckerEnabled: boolean): Promise<FirmSummary> {
+      return request<FirmSummary>(`/api/v1/firms/${encodeURIComponent(firmId)}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify({ makerCheckerEnabled }),
+      });
+    },
+
+    getFirmEntitlements(firmId: string): Promise<FirmEntitlementsResponse> {
+      return request<FirmEntitlementsResponse>(`/api/v1/firms/${encodeURIComponent(firmId)}/entitlements`);
+    },
+
+    updateFirmEntitlements(firmId: string, entitlementCodes: string[]): Promise<FirmEntitlementsResponse> {
+      return request<FirmEntitlementsResponse>(`/api/v1/firms/${encodeURIComponent(firmId)}/entitlements`, {
+        method: 'PUT',
+        body: JSON.stringify({ entitlementCodes }),
+      });
+    },
+
+    getUserEntitlements(userId: string): Promise<UserEntitlementsResponse> {
+      return request<UserEntitlementsResponse>(`/api/v1/users/${encodeURIComponent(userId)}/entitlements`);
+    },
+
+    updateUserEntitlements(userId: string, entitlementCodes: string[]): Promise<UserEntitlementsResponse> {
+      return request<UserEntitlementsResponse>(`/api/v1/users/${encodeURIComponent(userId)}/entitlements`, {
+        method: 'PUT',
+        body: JSON.stringify({ entitlementCodes }),
+      });
+    },
+
+    listAssignments(filters?: { firmId?: string; userId?: string }): Promise<DataGroupAssignment[]> {
+      const params = new URLSearchParams();
+      if (filters?.firmId) params.set('firmId', filters.firmId);
+      if (filters?.userId) params.set('userId', filters.userId);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return request<DataGroupAssignment[]>(`/api/v1/assignments/data-groups${qs}`);
+    },
+
+    assignDataGroup(payload: DataGroupAssignmentRequest): Promise<DataGroupAssignment> {
+      return request<DataGroupAssignment>('/api/v1/assignments/data-groups', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    disableUser(userId: string): Promise<DisableUserResponse> {
+      return request<DisableUserResponse>(`/api/v1/users/${encodeURIComponent(userId)}/disable`, {
+        method: 'POST',
+      });
+    },
+
+    listPendingApprovals(): Promise<PendingApprovalItem[]> {
+      return request<PendingApprovalItem[]>('/api/v1/approvals/pending');
+    },
+
+    approveRecord(recordId: string): Promise<ApprovalActionResponse> {
+      return request<ApprovalActionResponse>(`/api/v1/approvals/${encodeURIComponent(recordId)}/approve`, {
+        method: 'POST',
+      });
+    },
+
+    rejectRecord(recordId: string): Promise<ApprovalActionResponse> {
+      return request<ApprovalActionResponse>(`/api/v1/approvals/${encodeURIComponent(recordId)}/reject`, {
+        method: 'POST',
+      });
+    },
+  };
+}
+
+export type AdminApiClient = ReturnType<typeof createAdminApiClient>;

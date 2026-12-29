@@ -1,0 +1,13 @@
+{
+  "headers": {
+    "UserType": "Internal",
+    "FunctionalUnit": "GIDA",
+    "Region": "NAM",
+    "Application": "IAS",
+    "Role": "MFE_ADMIN_GIDA",
+    "Groups": ["mfe_admin_gida"]
+  },
+  "entitlements": {
+    "MFE_Admin": ["Admin"]
+  }
+}

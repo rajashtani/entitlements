@@ -1,0 +1,34 @@
+/*
+ * Swappable Organization Theme Tokens (mfe-admin-ui)
+ * --------------------------------------------------
+ * Imported FIRST before Tailwind CSS.
+ * All MFE Admin components reference these semantic CSS variables or Tailwind tokens
+ * without hardcoded hex color literals in component code.
+ */
+:root {
+  --org-brand-primary: #0f3d6e;
+  --org-brand-primary-hover: #154e8a;
+  --org-brand-accent: #1d6fa5;
+  --org-surface-bg: #f8fafc;
+  --org-surface-card: #ffffff;
+  --org-surface-subtle: #f1f5f9;
+  --org-border-color: #e2e8f0;
+  --org-text-primary: #0f172a;
+  --org-text-muted: #475569;
+
+  --org-status-active-bg: #ecfdf5;
+  --org-status-active-text: #047857;
+  --org-status-active-border: #a7f3d0;
+
+  --org-status-pending-bg: #fffbeb;
+  --org-status-pending-text: #b45309;
+  --org-status-pending-border: #fde68a;
+
+  --org-status-info-bg: #eff6ff;
+  --org-status-info-text: #1d4ed8;
+  --org-status-info-border: #bfdbfe;
+
+  --org-status-danger-bg: #fff1f2;
+  --org-status-danger-text: #be123c;
+  --org-status-danger-border: #fecdd3;
+}

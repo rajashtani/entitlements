@@ -1,0 +1,223 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-mfe-data-groups
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: mfe_data_groups
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: region
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: group_type
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: allows_direct_issuance
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: placing_dealer_restricted
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_id
+                  type: VARCHAR(64)
+
+  - changeSet:
+      id: 002-create-mfe-user-data-group-assignments
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: external_firm
+                  type: VARCHAR(128)
+              - column:
+                  name: data_group_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_assignment_data_group
+                    references: mfe_data_groups(id)
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_id
+                  type: VARCHAR(64)
+
+  - changeSet:
+      id: 003-create-mfe-external-action-elevations
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: mfe_external_action_elevations
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: external_firm
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: module
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: action
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_id
+                  type: VARCHAR(64)
+
+  - changeSet:
+      id: 004-create-workflow-four-eyes-state
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: workflow_four_eyes_state
+            columns:
+              - column:
+                  name: record_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: module
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: maker_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checker_l1_id
+                  type: VARCHAR(64)
+              - column:
+                  name: checker_l2_id
+                  type: VARCHAR(64)
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 005-create-entitlement-audit-log
+      author: ias-platform
+      changes:
+        - createTable:
+            tableName: entitlement_audit_log
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: actor_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: on_behalf_of_firm
+                  type: VARCHAR(128)
+              - column:
+                  name: action
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: module
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: record_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: details_json
+                  type: CLOB
