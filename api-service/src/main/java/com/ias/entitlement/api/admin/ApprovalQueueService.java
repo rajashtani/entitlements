@@ -193,7 +193,7 @@ public class ApprovalQueueService {
     // ==================== QUEUE LOADERS & DIFF BUILDERS ====================
 
     private List<AdminDtos.PendingApprovalItemDto> loadPendingDataGroups(IasUserPrincipal caller) {
-        List<DataGroupSummary> drafts = dataGroupRepository.findActiveSummariesByStatusIn(
+        List<DataGroupSummary> drafts = dataGroupRepository.findByActiveTrueAndStatusInOrderByGroupCodeAscVersionAsc(
                 List.of("PENDING_APPROVAL")
         );
         if (drafts.isEmpty()) {
@@ -360,7 +360,7 @@ public class ApprovalQueueService {
                     row.externalFirm(),
                     row.dataGroupId(),
                     row.dataGroupName(),
-                    entitlementService.parseSubsetJson(row.subsetItemIdsJson()),
+                    row.subsetItemIds() != null ? row.subsetItemIds() : List.of(),
                     row.assignedByRole(),
                     row.status(),
                     row.makerId(),
@@ -496,7 +496,8 @@ public class ApprovalQueueService {
                 ? trimmed.substring("DG:".length())
                 : (trimmed.startsWith("ASN:") ? trimmed.substring("ASN:".length()) : trimmed);
 
-        Optional<DataGroupSummary> dgOpt = dataGroupRepository.findPendingDraftSummaryById(bareId);
+        Optional<DataGroupSummary> dgOpt =
+                dataGroupRepository.findByIdAndStatusAndActiveTrue(bareId, "PENDING_APPROVAL");
         if (dgOpt.isPresent()) {
             DataGroupSummary dg = dgOpt.get();
             return new ResolvedTarget(dg.id(), TYPE_DATA_GROUP, dg.id(), dg.makerId(), dg.targetFirmId(), false);
@@ -616,7 +617,7 @@ public class ApprovalQueueService {
     }
 
     private DataGroupSummary loadDataGroupSummaryOrThrow(String id) {
-        return dataGroupRepository.findSummaryById(id)
+        return dataGroupRepository.findProjectedById(id)
                 .orElseThrow(() -> AdminProblemException.notFound("data-group-not-found", "Data Group '" + id + "' not found"));
     }
 

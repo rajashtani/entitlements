@@ -3,6 +3,7 @@ package com.ias.entitlement.api.web;
 import com.ias.entitlement.api.admin.AdminDtos;
 import com.ias.entitlement.api.admin.FirmAndUserEntitlementService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,7 +36,7 @@ public class FirmEntitlementAdminController {
     public AdminDtos.FirmSummaryDto updateFirmSettings(
             @AuthenticationPrincipal IasUserPrincipal principal,
             @PathVariable String firmId,
-            @RequestBody AdminDtos.UpdateFirmSettingsRequest request
+            @Valid @RequestBody AdminDtos.UpdateFirmSettingsRequest request
     ) {
         return entitlementService.updateFirmSettings(principal, firmId, request);
     }
@@ -86,7 +87,7 @@ public class FirmEntitlementAdminController {
     @PostMapping("/assignments/data-groups")
     public AdminDtos.DataGroupAssignmentDto assignDataGroup(
             @AuthenticationPrincipal IasUserPrincipal principal,
-            @RequestBody AdminDtos.DataGroupAssignmentRequest request
+            @Valid @RequestBody AdminDtos.DataGroupAssignmentRequest request
     ) {
         return entitlementService.assignDataGroup(principal, request);
     }

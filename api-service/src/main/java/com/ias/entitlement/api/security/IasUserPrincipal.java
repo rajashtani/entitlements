@@ -4,7 +4,9 @@ import com.ias.entitlement.contract.EemsPayload;
 import com.ias.entitlement.contract.MfeContext;
 import com.ias.entitlement.contract.UserProfile;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Authenticated principal held in Spring SecurityContext carrying resolved profile,
@@ -27,6 +29,16 @@ public record IasUserPrincipal(
     public String role() {
         Object val = eems.headers().get("Role");
         return val == null ? null : val.toString();
+    }
+
+    public String normalizedRole() {
+        String r = role();
+        return r == null ? "" : r.toUpperCase(Locale.ROOT);
+    }
+
+    public boolean hasRole(String... roles) {
+        String current = role();
+        return current != null && Arrays.stream(roles).anyMatch(current::equalsIgnoreCase);
     }
 
     public String userType() {

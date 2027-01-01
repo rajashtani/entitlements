@@ -1,6 +1,7 @@
 package com.ias.entitlement.api.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -12,6 +13,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Entity
 @Table(name = "entitlement_audit_log")
@@ -43,7 +45,8 @@ public class AuditLogEntity extends AbstractPersistableEntity<String> {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Convert(converter = MapJsonConverter.class)
     @JdbcTypeCode(SqlTypes.CLOB)
     @Column(name = "details_json")
-    private String detailsJson;
+    private Map<String, Object> details;
 }

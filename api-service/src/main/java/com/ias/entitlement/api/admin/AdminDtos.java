@@ -1,5 +1,10 @@
 package com.ias.entitlement.api.admin;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -102,8 +107,8 @@ public final class AdminDtos {
     }
 
     public record DataGroupItemInput(
-            String staticDataType,
-            String staticDataId
+            @NotBlank(message = "staticDataType is required") String staticDataType,
+            @NotBlank(message = "staticDataId is required") String staticDataId
     ) {
     }
 
@@ -135,10 +140,11 @@ public final class AdminDtos {
     }
 
     public record DataGroupUpsertRequest(
-            String name,
+            @NotBlank(message = "Data Group name is required") String name,
             String targetFirmId,
             String dataScope,
-            List<DataGroupItemInput> items
+            @NotEmpty(message = "Data Group must include at least one Static Data item")
+            List<@Valid DataGroupItemInput> items
     ) {
     }
 
@@ -179,7 +185,7 @@ public final class AdminDtos {
 
     // --- 5. Firm Settings, Ceilings, User Entitlements & Assignments ---
     public record UpdateFirmSettingsRequest(
-            Boolean makerCheckerEnabled
+            @NotNull(message = "Field 'makerCheckerEnabled' is required") Boolean makerCheckerEnabled
     ) {
     }
 
@@ -227,7 +233,7 @@ public final class AdminDtos {
             String targetType,
             String userId,
             String externalFirm,
-            String dataGroupId,
+            @NotBlank(message = "dataGroupId is required") String dataGroupId,
             List<String> subsetItemIds
     ) {
     }

@@ -35,55 +35,13 @@ public interface DataGroupRepository extends JpaRepository<DataGroupEntity, Stri
         }
     }
 
-    @Query("""
-            SELECT new com.ias.entitlement.api.repository.DataGroupRepository$DataGroupSummary(
-                g.id, g.groupCode, g.version, g.parentGroupId, g.name,
-                g.dataScope, g.reusable, g.targetFirmId,
-                g.status, g.active, g.makerId, g.checkerId
-            )
-            FROM DataGroupEntity g
-            WHERE g.id = :id
-            """)
-    Optional<DataGroupSummary> findSummaryById(@Param("id") String id);
+    Optional<DataGroupSummary> findProjectedById(String id);
 
-    @Query("""
-            SELECT new com.ias.entitlement.api.repository.DataGroupRepository$DataGroupSummary(
-                g.id, g.groupCode, g.version, g.parentGroupId, g.name,
-                g.dataScope, g.reusable, g.targetFirmId,
-                g.status, g.active, g.makerId, g.checkerId
-            )
-            FROM DataGroupEntity g
-            WHERE g.active = true
-              AND g.status IN :statuses
-            ORDER BY g.groupCode ASC, g.version ASC
-            """)
-    List<DataGroupSummary> findActiveSummariesByStatusIn(@Param("statuses") Collection<String> statuses);
+    List<DataGroupSummary> findByActiveTrueAndStatusInOrderByGroupCodeAscVersionAsc(Collection<String> statuses);
 
-    @Query("""
-            SELECT new com.ias.entitlement.api.repository.DataGroupRepository$DataGroupSummary(
-                g.id, g.groupCode, g.version, g.parentGroupId, g.name,
-                g.dataScope, g.reusable, g.targetFirmId,
-                g.status, g.active, g.makerId, g.checkerId
-            )
-            FROM DataGroupEntity g
-            WHERE g.parentGroupId = :parentId
-              AND g.status = 'PENDING_APPROVAL'
-              AND g.active = true
-            """)
-    Optional<DataGroupSummary> findPendingChildSummary(@Param("parentId") String parentId);
+    Optional<DataGroupSummary> findByParentGroupIdAndStatusAndActiveTrue(String parentGroupId, String status);
 
-    @Query("""
-            SELECT new com.ias.entitlement.api.repository.DataGroupRepository$DataGroupSummary(
-                g.id, g.groupCode, g.version, g.parentGroupId, g.name,
-                g.dataScope, g.reusable, g.targetFirmId,
-                g.status, g.active, g.makerId, g.checkerId
-            )
-            FROM DataGroupEntity g
-            WHERE g.id = :id
-              AND g.status = 'PENDING_APPROVAL'
-              AND g.active = true
-            """)
-    Optional<DataGroupSummary> findPendingDraftSummaryById(@Param("id") String id);
+    Optional<DataGroupSummary> findByIdAndStatusAndActiveTrue(String id, String status);
 
     @Query("SELECT COALESCE(MAX(g.version), 1) FROM DataGroupEntity g WHERE g.groupCode = :groupCode")
     int findMaxVersionByGroupCode(@Param("groupCode") String groupCode);

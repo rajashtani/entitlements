@@ -18,7 +18,7 @@ public interface DataGroupAssignmentRepository extends JpaRepository<DataGroupAs
             String externalFirm,
             String dataGroupId,
             String dataGroupName,
-            String subsetItemIdsJson,
+            List<String> subsetItemIds,
             String assignedByRole,
             String status,
             String makerId,
@@ -59,7 +59,7 @@ public interface DataGroupAssignmentRepository extends JpaRepository<DataGroupAs
     @Query("""
             SELECT new com.ias.entitlement.api.repository.DataGroupAssignmentRepository$AssignmentSummary(
                 a.id, a.targetType, a.userId, a.externalFirm, a.dataGroupId,
-                g.name, a.subsetItemIdsJson, a.assignedByRole,
+                g.name, a.subsetItemIds, a.assignedByRole,
                 a.status, a.makerId, a.checkerId
             )
             FROM DataGroupAssignmentEntity a
@@ -77,7 +77,7 @@ public interface DataGroupAssignmentRepository extends JpaRepository<DataGroupAs
     @Query("""
             SELECT new com.ias.entitlement.api.repository.DataGroupAssignmentRepository$AssignmentSummary(
                 a.id, a.targetType, a.userId, a.externalFirm, a.dataGroupId,
-                g.name, a.subsetItemIdsJson, a.assignedByRole,
+                g.name, a.subsetItemIds, a.assignedByRole,
                 a.status, a.makerId, a.checkerId
             )
             FROM DataGroupAssignmentEntity a
@@ -90,7 +90,7 @@ public interface DataGroupAssignmentRepository extends JpaRepository<DataGroupAs
     @Query("""
             SELECT new com.ias.entitlement.api.repository.DataGroupAssignmentRepository$AssignmentSummary(
                 a.id, a.targetType, a.userId, a.externalFirm, a.dataGroupId,
-                g.name, a.subsetItemIdsJson, a.assignedByRole,
+                g.name, a.subsetItemIds, a.assignedByRole,
                 a.status, a.makerId, a.checkerId
             )
             FROM DataGroupAssignmentEntity a

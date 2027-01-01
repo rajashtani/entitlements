@@ -5,7 +5,6 @@ import com.ias.entitlement.api.repository.AuditLogRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.Map;
@@ -21,7 +20,6 @@ public class AuditLogService {
     public static final String MODULE_MFE_ADMIN = "MFE_Admin";
 
     private final AuditLogRepository auditLogRepository;
-    private final ObjectMapper objectMapper;
 
     public void logAdminAction(
             IasUserPrincipal actor,
@@ -30,12 +28,11 @@ public class AuditLogService {
             String targetFirm,
             Map<String, Object> details
     ) {
-        String actorId = actor.loginId();
         String onBehalfOfFirm = targetFirm != null
                 ? targetFirm
                 : (actor.externalFirm() != null ? actor.externalFirm() : actor.profile().onBehalfOfFirm());
 
-        logAction(actorId, onBehalfOfFirm, MODULE_MFE_ADMIN, action, recordId, details);
+        logAction(actor.loginId(), onBehalfOfFirm, MODULE_MFE_ADMIN, action, recordId, details);
     }
 
     public void logAction(
@@ -46,7 +43,6 @@ public class AuditLogService {
             String recordId,
             Map<String, Object> details
     ) {
-        String detailsJson = objectMapper.writeValueAsString(details == null ? Map.of() : details);
         auditLogRepository.saveAndFlush(new AuditLogEntity(
                 UUID.randomUUID().toString(),
                 actorId,
@@ -55,7 +51,7 @@ public class AuditLogService {
                 module,
                 recordId,
                 Instant.now(),
-                detailsJson
+                details == null ? Map.of() : details
         ));
     }
 }

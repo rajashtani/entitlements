@@ -75,7 +75,7 @@ public class UserFirmDirectoryService {
                         "MFE_ADMIN_EXT is strictly scoped to own firm '" + caller.externalFirm() + "'"
                 );
             }
-        } else if (!isOneOfRoles(caller, "MFE_ADMIN_GIDA", "IT_SUPPORT_RO")) {
+        } else if (!caller.hasRole("MFE_ADMIN_GIDA", "IT_SUPPORT_RO")) {
             throw AdminProblemException.forbidden(
                     "role-not-authorized",
                     "Role '" + caller.role() + "' cannot list firm users"
@@ -270,19 +270,6 @@ public class UserFirmDirectoryService {
             );
         }
         return query.trim();
-    }
-
-    private static boolean isOneOfRoles(IasUserPrincipal caller, String... roles) {
-        String callerRole = caller.role();
-        if (callerRole == null) {
-            return false;
-        }
-        for (String r : roles) {
-            if (r.equalsIgnoreCase(callerRole)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String strHeader(EemsPayload eems, String key) {

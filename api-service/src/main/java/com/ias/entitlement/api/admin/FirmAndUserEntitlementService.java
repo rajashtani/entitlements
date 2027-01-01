@@ -23,8 +23,6 @@ import com.ias.entitlement.contract.EemsPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -66,7 +64,6 @@ public class FirmAndUserEntitlementService {
     private final EemsPayloadProvider eemsPayloadProvider;
     private final AuditLogService auditLogService;
     private final RegionEvaluationService regionEvaluationService;
-    private final ObjectMapper objectMapper;
 
     // ==================== FIRM SETTINGS ====================
 
@@ -84,12 +81,6 @@ public class FirmAndUserEntitlementService {
         requireGidaAdmin(caller);
         FirmSettingsEntity firm = firmSettingsRepository.findById(firmId)
                 .orElseThrow(() -> AdminProblemException.notFound("firm-not-found", "Firm '" + firmId + "' was not found"));
-        if (request == null || request.makerCheckerEnabled() == null) {
-            throw AdminProblemException.badRequest(
-                    "missing-maker-checker-flag",
-                    "Field 'makerCheckerEnabled' is required"
-            );
-        }
 
         firm.setMakerCheckerEnabled(request.makerCheckerEnabled());
         firm.setUpdatedBy(caller.loginId());
@@ -434,7 +425,7 @@ public class FirmAndUserEntitlementService {
                         a.externalFirm(),
                         a.dataGroupId(),
                         a.dataGroupName(),
-                        parseSubsetJson(a.subsetItemIdsJson()),
+                        a.subsetItemIds() != null ? a.subsetItemIds() : List.of(),
                         a.assignedByRole(),
                         a.status(),
                         a.makerId(),
@@ -448,11 +439,7 @@ public class FirmAndUserEntitlementService {
             IasUserPrincipal caller,
             AdminDtos.DataGroupAssignmentRequest request
     ) {
-        if (request == null || request.dataGroupId() == null || request.dataGroupId().isBlank()) {
-            throw AdminProblemException.badRequest("missing-data-group-id", "Field 'dataGroupId' is required");
-        }
-
-        DataGroupSummary group = dataGroupRepository.findSummaryById(request.dataGroupId().trim())
+        DataGroupSummary group = dataGroupRepository.findProjectedById(request.dataGroupId().trim())
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + request.dataGroupId() + "' was not found"
@@ -728,7 +715,6 @@ public class FirmAndUserEntitlementService {
         boolean immediate = !firm.makerCheckerEnabled();
         String status = immediate ? "ACTIVE" : "PENDING_APPROVAL";
         String checkerId = immediate ? caller.loginId() : null;
-        String subsetJson = objectMapper.writeValueAsString(subsetIds);
 
         if (immediate) {
             dataGroupAssignmentRepository.deleteByTargetTypeAndUserIdAndDataGroupId(
@@ -745,7 +731,7 @@ public class FirmAndUserEntitlementService {
                 .userId(targetUser.loginId())
                 .externalFirm(callerFirm)
                 .dataGroupId(group.id())
-                .subsetItemIdsJson(subsetJson)
+                .subsetItemIds(subsetIds)
                 .assignedByRole("MFE_ADMIN_EXT")
                 .status(status)
                 .makerId(caller.loginId())
@@ -868,13 +854,6 @@ public class FirmAndUserEntitlementService {
         return map;
     }
 
-    List<String> parseSubsetJson(String json) {
-        if (json == null || json.isBlank()) {
-            return List.of();
-        }
-        return objectMapper.readValue(json, new TypeReference<>() {});
-    }
-
     private static List<String> normalizeCodes(List<String> raw) {
         if (raw == null) {
             return List.of();
@@ -887,8 +866,7 @@ public class FirmAndUserEntitlementService {
     }
 
     private static void authorizeFirmRead(IasUserPrincipal caller, String firmId) {
-        String role = caller.role() == null ? "" : caller.role().toUpperCase(Locale.ROOT);
-        if ("MFE_ADMIN_EXT".equals(role)) {
+        if (caller.hasRole("MFE_ADMIN_EXT")) {
             if (caller.externalFirm() == null || !caller.externalFirm().equalsIgnoreCase(firmId)) {
                 throw AdminProblemException.forbidden(
                         "cross-firm-access-denied",
@@ -897,14 +875,13 @@ public class FirmAndUserEntitlementService {
             }
             return;
         }
-        if (!"MFE_ADMIN_GIDA".equals(role) && !"IT_SUPPORT_RO".equals(role) && !"MFE_ADMIN_BIZ".equals(role)) {
-            throw AdminProblemException.forbidden("role-not-authorized", "Role '" + role + "' cannot read firm settings");
+        if (!caller.hasRole("MFE_ADMIN_GIDA", "IT_SUPPORT_RO", "MFE_ADMIN_BIZ")) {
+            throw AdminProblemException.forbidden("role-not-authorized", "Role '" + caller.normalizedRole() + "' cannot read firm settings");
         }
     }
 
     private static void authorizeUserEntitlementRead(IasUserPrincipal caller, AdminDtos.UserDirectoryRecord targetUser) {
-        String role = caller.role() == null ? "" : caller.role().toUpperCase(Locale.ROOT);
-        if ("MFE_ADMIN_EXT".equals(role)) {
+        if (caller.hasRole("MFE_ADMIN_EXT")) {
             if (!"External".equalsIgnoreCase(targetUser.userType())
                     || caller.externalFirm() == null
                     || !caller.externalFirm().equalsIgnoreCase(targetUser.externalFirm())) {
@@ -915,13 +892,13 @@ public class FirmAndUserEntitlementService {
             }
             return;
         }
-        if (!"MFE_ADMIN_GIDA".equals(role) && !"IT_SUPPORT_RO".equals(role)) {
-            throw AdminProblemException.forbidden("role-not-authorized", "Role '" + role + "' cannot inspect user entitlements");
+        if (!caller.hasRole("MFE_ADMIN_GIDA", "IT_SUPPORT_RO")) {
+            throw AdminProblemException.forbidden("role-not-authorized", "Role '" + caller.normalizedRole() + "' cannot inspect user entitlements");
         }
     }
 
     private static void requireGidaAdmin(IasUserPrincipal caller) {
-        if (!"MFE_ADMIN_GIDA".equalsIgnoreCase(caller.role())) {
+        if (!caller.hasRole("MFE_ADMIN_GIDA")) {
             throw AdminProblemException.forbidden(
                     "gida-admin-required",
                     "Only MFE_ADMIN_GIDA is authorized for firm settings and firm entitlement ceiling administration"

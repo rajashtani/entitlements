@@ -80,7 +80,7 @@ public class DataGroupAdminService {
                     .toList();
         }
 
-        List<DataGroupSummary> rows = dataGroupRepository.findActiveSummariesByStatusIn(
+        List<DataGroupSummary> rows = dataGroupRepository.findByActiveTrueAndStatusInOrderByGroupCodeAscVersionAsc(
                 List.of("ACTIVE", "PENDING_APPROVAL")
         );
 
@@ -124,8 +124,9 @@ public class DataGroupAdminService {
     }
 
     public Optional<AdminDtos.DataGroupDto> findById(String id) {
-        return dataGroupRepository.findSummaryById(id).map(row -> {
-            Optional<DataGroupSummary> childOpt = dataGroupRepository.findPendingChildSummary(row.id());
+        return dataGroupRepository.findProjectedById(id).map(row -> {
+            Optional<DataGroupSummary> childOpt =
+                    dataGroupRepository.findByParentGroupIdAndStatusAndActiveTrue(row.id(), "PENDING_APPROVAL");
             Set<String> groupIds = new LinkedHashSet<>();
             groupIds.add(row.id());
             childOpt.ifPresent(c -> groupIds.add(c.id()));
@@ -183,7 +184,7 @@ public class DataGroupAdminService {
             AdminDtos.DataGroupUpsertRequest request
     ) {
         requireBizAdmin(caller);
-        DataGroupSummary existing = dataGroupRepository.findSummaryById(id)
+        DataGroupSummary existing = dataGroupRepository.findProjectedById(id)
                 .filter(DataGroupSummary::active)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
@@ -223,7 +224,8 @@ public class DataGroupAdminService {
             );
         }
 
-        Optional<DataGroupSummary> existingDraftOpt = dataGroupRepository.findPendingChildSummary(existing.id());
+        Optional<DataGroupSummary> existingDraftOpt =
+                dataGroupRepository.findByParentGroupIdAndStatusAndActiveTrue(existing.id(), "PENDING_APPROVAL");
         String draftId;
         int draftVersion;
 
@@ -280,7 +282,7 @@ public class DataGroupAdminService {
     @Transactional
     public void deleteDataGroup(IasUserPrincipal caller, String id) {
         requireBizAdmin(caller);
-        DataGroupSummary row = dataGroupRepository.findSummaryById(id)
+        DataGroupSummary row = dataGroupRepository.findProjectedById(id)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + id + "' was not found"
@@ -310,7 +312,7 @@ public class DataGroupAdminService {
     @Transactional
     public AdminDtos.DataGroupDto deactivateDataGroup(IasUserPrincipal caller, String id) {
         requireBizAdmin(caller);
-        DataGroupSummary row = dataGroupRepository.findSummaryById(id)
+        DataGroupSummary row = dataGroupRepository.findProjectedById(id)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + id + "' was not found"
@@ -500,16 +502,6 @@ public class DataGroupAdminService {
             DataGroupScope existingScope,
             boolean scopeLocked
     ) {
-        if (req == null || req.name() == null || req.name().isBlank()) {
-            throw AdminProblemException.badRequest("missing-data-group-name", "Data Group name is required");
-        }
-        if (req.items() == null || req.items().isEmpty()) {
-            throw AdminProblemException.badRequest(
-                    "empty-data-group-items",
-                    "Data Group must include at least one Static Data item"
-            );
-        }
-
         DataGroupScope resolvedScope;
         if (scopeLocked && existingScope != null) {
             if (req.dataScope() != null && !req.dataScope().isBlank()) {
@@ -544,12 +536,6 @@ public class DataGroupAdminService {
         List<AdminDtos.DataGroupItemInput> normalizedItems = new ArrayList<>();
 
         for (AdminDtos.DataGroupItemInput raw : req.items()) {
-            if (raw == null) {
-                throw AdminProblemException.badRequest(
-                        "invalid-static-data-item",
-                        "Data Group item entry cannot be null"
-                );
-            }
             String type = StaticDataProvider.normalizeAndValidateType(raw.staticDataType());
             if (!resolvedScope.allowsStaticDataType(type)) {
                 throw AdminProblemException.badRequest(

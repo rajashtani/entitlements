@@ -6,6 +6,7 @@ import com.ias.entitlement.api.admin.DataGroupAdminService;
 import com.ias.entitlement.api.admin.RegionEvaluationService;
 import com.ias.entitlement.api.admin.UserFirmDirectoryService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -68,7 +69,7 @@ public class DataGroupController {
     @PostMapping
     public ResponseEntity<AdminDtos.DataGroupDto> createDataGroup(
             @AuthenticationPrincipal IasUserPrincipal principal,
-            @RequestBody AdminDtos.DataGroupUpsertRequest request
+            @Valid @RequestBody AdminDtos.DataGroupUpsertRequest request
     ) {
         AdminDtos.DataGroupDto created = dataGroupAdminService.createDataGroup(principal, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
@@ -78,7 +79,7 @@ public class DataGroupController {
     public AdminDtos.DataGroupDto updateDataGroup(
             @AuthenticationPrincipal IasUserPrincipal principal,
             @PathVariable String id,
-            @RequestBody AdminDtos.DataGroupUpsertRequest request
+            @Valid @RequestBody AdminDtos.DataGroupUpsertRequest request
     ) {
         return dataGroupAdminService.updateDataGroup(principal, id, request);
     }

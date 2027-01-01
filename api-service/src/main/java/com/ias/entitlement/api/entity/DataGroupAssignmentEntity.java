@@ -1,6 +1,7 @@
 package com.ias.entitlement.api.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
@@ -13,6 +14,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.List;
 
 @Entity
 @Table(name = "mfe_user_data_group_assignments")
@@ -43,8 +46,9 @@ public class DataGroupAssignmentEntity extends AbstractPersistableEntity<String>
     @JoinColumn(name = "data_group_id", nullable = false, insertable = false, updatable = false)
     private DataGroupEntity dataGroup;
 
+    @Convert(converter = StringListJsonConverter.class)
     @Column(name = "subset_item_ids_json", length = 4000)
-    private String subsetItemIdsJson;
+    private List<String> subsetItemIds;
 
     @Column(name = "assigned_by_role", length = 32, nullable = false)
     private String assignedByRole;
