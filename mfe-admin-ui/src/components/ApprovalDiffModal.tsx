@@ -1,5 +1,7 @@
 import React from 'react';
-import type { PendingApprovalItem } from '../types/admin';
+import type { DataGroupItem, PendingApprovalItem } from '../types/admin';
+import { getScopeMeta } from '../utils/dataGroupPolicy';
+import { DATA_GROUP_ENTITIES } from './DataGroupEntityTab';
 import { StatusBadge } from './StatusBadge';
 
 export interface ApprovalDiffModalProps {
@@ -36,12 +38,18 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
   const dgDiff = item.dataGroupDiff;
   const entDiff = item.entitlementDiff;
   const asn = item.assignmentDetail;
-  const dgStaticDataType =
-    dgDiff?.proposedVersion.staticDataType ??
-    dgDiff?.proposedVersion.items[0]?.staticDataType ??
-    dgDiff?.activeVersion?.staticDataType ??
-    dgDiff?.activeVersion?.items[0]?.staticDataType ??
-    null;
+  const dgStaticDataTypes =
+    dgDiff?.proposedVersion.staticDataTypes?.length
+      ? dgDiff.proposedVersion.staticDataTypes
+      : dgDiff?.activeVersion?.staticDataTypes?.length
+        ? dgDiff.activeVersion.staticDataTypes
+        : Array.from(
+            new Set(
+              (dgDiff?.proposedVersion.items ?? dgDiff?.activeVersion?.items ?? []).map(
+                (it) => it.staticDataType
+              )
+            )
+          );
 
   return (
     <div
@@ -73,14 +81,15 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
                   {item.region}
                 </span>
               )}
-              {dgStaticDataType && (
+              {dgStaticDataTypes.map((st) => (
                 <span
+                  key={st}
                   data-testid="diff-modal-static-type-badge"
                   className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700"
                 >
-                  {dgStaticDataType}
+                  {st}
                 </span>
-              )}
+              ))}
             </div>
             <h3 className="mt-2 text-lg font-semibold text-slate-900">{item.title}</h3>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -131,60 +140,74 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
                       <div>
                         <strong>Name:</strong> {dgDiff.activeVersion.name}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <strong>Type:</strong> {dgDiff.activeVersion.groupType}
-                        {(dgDiff.activeVersion.staticDataType ??
-                          dgDiff.activeVersion.items[0]?.staticDataType) && (
-                          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
-                            {dgDiff.activeVersion.staticDataType ??
-                              dgDiff.activeVersion.items[0]?.staticDataType}
-                          </span>
-                        )}
-                        <span>
-                          &middot;{' '}
-                          {dgDiff.activeVersion.isReusable
-                            ? 'Reusable Template'
-                            : `Firm: ${dgDiff.activeVersion.targetFirmId ?? 'N/A'}`}
-                        </span>
-                      </div>
                       <div>
-                        <strong>Direct Issuance:</strong>{' '}
-                        {dgDiff.activeVersion.allowsDirectIssuance ? 'Yes' : 'No'} &middot;{' '}
-                        <strong>Placing Dealer Restricted:</strong>{' '}
-                        {dgDiff.activeVersion.placingDealerRestricted ? 'Yes' : 'No'}
+                        <strong>Assignment Scope:</strong>{' '}
+                        {dgDiff.activeVersion.isReusable
+                          ? 'Generic Template'
+                          : `Firm: ${dgDiff.activeVersion.targetFirmId ?? 'N/A'}`}
                       </div>
-                      <div className="pt-2">
-                        <div className="mb-1 font-semibold text-slate-600">
-                          Active Items ({dgDiff.activeVersion.items.length}):
+                      {dgDiff.activeVersion.dataScope && (
+                        <div>
+                          <strong>Entity Scope:</strong>{' '}
+                          {getScopeMeta(dgDiff.activeVersion.dataScope).label}
+                          {dgDiff.activeVersion.scopeLocked && (
+                            <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              LOCKED
+                            </span>
+                          )}
                         </div>
-                        <ul className="max-h-48 space-y-1 overflow-y-auto">
-                          {dgDiff.activeVersion.items.map((it) => {
-                            const isRemoved = dgDiff.removedItems.some(
-                              (r) =>
-                                r.staticDataType === it.staticDataType &&
-                                r.staticDataId === it.staticDataId
-                            );
-                            return (
-                              <li
-                                key={`${it.staticDataType}:${it.staticDataId}`}
-                                className={`flex items-center justify-between rounded border px-2 py-1 ${
-                                  isRemoved
-                                    ? 'border-rose-200 bg-rose-50 text-rose-900 line-through'
-                                    : 'border-slate-200 bg-white'
-                                }`}
-                              >
-                                <span className="truncate">
-                                  [{it.staticDataType}] {it.name}
-                                </span>
-                                {isRemoved && (
-                                  <span className="ml-2 shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
-                                    - REMOVED
-                                  </span>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong>Categories:</strong>
+                        {(dgDiff.activeVersion.staticDataTypes ?? []).map((st) => (
+                          <span
+                            key={st}
+                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700"
+                          >
+                            {st}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="space-y-3 pt-2">
+                        {DATA_GROUP_ENTITIES.map((meta) => {
+                          const catItems: DataGroupItem[] = dgDiff.activeVersion!.items.filter(
+                            (it) => it.staticDataType === meta.staticDataType
+                          );
+                          if (catItems.length === 0) return null;
+                          return (
+                            <div key={meta.staticDataType}>
+                              <div className="mb-1 font-semibold text-slate-600">
+                                {meta.pluralLabel} ({catItems.length}):
+                              </div>
+                              <ul className="max-h-36 space-y-1 overflow-y-auto">
+                                {catItems.map((it) => {
+                                  const isRemoved = dgDiff.removedItems.some(
+                                    (r) =>
+                                      r.staticDataType === it.staticDataType &&
+                                      r.staticDataId === it.staticDataId
+                                  );
+                                  return (
+                                    <li
+                                      key={`${it.staticDataType}:${it.staticDataId}`}
+                                      className={`flex items-center justify-between rounded border px-2 py-1 ${
+                                        isRemoved
+                                          ? 'border-rose-200 bg-rose-50 text-rose-900 line-through'
+                                          : 'border-slate-200 bg-white'
+                                      }`}
+                                    >
+                                      <span className="truncate">{it.name}</span>
+                                      {isRemoved && (
+                                        <span className="ml-2 shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+                                          - REMOVED
+                                        </span>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ) : (
@@ -207,60 +230,78 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
                     <div>
                       <strong>Name:</strong> {dgDiff.proposedVersion.name}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <strong>Type:</strong> {dgDiff.proposedVersion.groupType}
-                      {(dgDiff.proposedVersion.staticDataType ??
-                        dgDiff.proposedVersion.items[0]?.staticDataType) && (
-                        <span className="rounded border border-indigo-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-800">
-                          {dgDiff.proposedVersion.staticDataType ??
-                            dgDiff.proposedVersion.items[0]?.staticDataType}
-                        </span>
-                      )}
-                      <span>
-                        &middot;{' '}
-                        {dgDiff.proposedVersion.isReusable
-                          ? 'Reusable Template'
-                          : `Firm: ${dgDiff.proposedVersion.targetFirmId ?? 'N/A'}`}
-                      </span>
-                    </div>
                     <div>
-                      <strong>Direct Issuance:</strong>{' '}
-                      {dgDiff.proposedVersion.allowsDirectIssuance ? 'Yes' : 'No'} &middot;{' '}
-                      <strong>Placing Dealer Restricted:</strong>{' '}
-                      {dgDiff.proposedVersion.placingDealerRestricted ? 'Yes' : 'No'}
+                      <strong>Assignment Scope:</strong>{' '}
+                      {dgDiff.proposedVersion.isReusable
+                        ? 'Generic Template'
+                        : `Firm: ${dgDiff.proposedVersion.targetFirmId ?? 'N/A'}`}
                     </div>
-                    <div className="pt-2">
-                      <div className="mb-1 font-semibold text-slate-700">
-                        Proposed Items ({dgDiff.proposedVersion.items.length}):
+                    {dgDiff.proposedVersion.dataScope && (
+                      <div>
+                        <strong>Entity Scope:</strong>{' '}
+                        {getScopeMeta(dgDiff.proposedVersion.dataScope).label}
+                        {dgDiff.proposedVersion.scopeLocked ? (
+                          <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                            LOCKED
+                          </span>
+                        ) : (
+                          <span className="ml-1.5 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
+                            LOCKS ON APPROVAL
+                          </span>
+                        )}
                       </div>
-                      <ul className="max-h-48 space-y-1 overflow-y-auto">
-                        {dgDiff.proposedVersion.items.map((it) => {
-                          const isAdded = dgDiff.addedItems.some(
-                            (a) =>
-                              a.staticDataType === it.staticDataType &&
-                              a.staticDataId === it.staticDataId
-                          );
-                          return (
-                            <li
-                              key={`${it.staticDataType}:${it.staticDataId}`}
-                              className={`flex items-center justify-between rounded border px-2 py-1 ${
-                                isAdded
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                                  : 'border-slate-200 bg-white'
-                              }`}
-                            >
-                              <span className="truncate">
-                                [{it.staticDataType}] {it.name}
-                              </span>
-                              {isAdded && (
-                                <span className="ml-2 shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  + ADDED
-                                </span>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <strong>Categories:</strong>
+                      {(dgDiff.proposedVersion.staticDataTypes ?? []).map((st) => (
+                        <span
+                          key={st}
+                          className="rounded border border-indigo-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-800"
+                        >
+                          {st}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="space-y-3 pt-2">
+                      {DATA_GROUP_ENTITIES.map((meta) => {
+                        const catItems: DataGroupItem[] = dgDiff.proposedVersion.items.filter(
+                          (it) => it.staticDataType === meta.staticDataType
+                        );
+                        if (catItems.length === 0) return null;
+                        return (
+                          <div key={meta.staticDataType}>
+                            <div className="mb-1 font-semibold text-slate-700">
+                              {meta.pluralLabel} ({catItems.length}):
+                            </div>
+                            <ul className="max-h-36 space-y-1 overflow-y-auto">
+                              {catItems.map((it) => {
+                                const isAdded = dgDiff.addedItems.some(
+                                  (a) =>
+                                    a.staticDataType === it.staticDataType &&
+                                    a.staticDataId === it.staticDataId
+                                );
+                                return (
+                                  <li
+                                    key={`${it.staticDataType}:${it.staticDataId}`}
+                                    className={`flex items-center justify-between rounded border px-2 py-1 ${
+                                      isAdded
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                                        : 'border-slate-200 bg-white'
+                                    }`}
+                                  >
+                                    <span className="truncate">{it.name}</span>
+                                    {isAdded && (
+                                      <span className="ml-2 shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                        + ADDED
+                                      </span>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -351,11 +392,8 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
                   <strong>Target:</strong>{' '}
                   {asn.targetType === 'FIRM' ? asn.externalFirm : asn.userId}
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <strong>Data Group:</strong> {asn.dataGroupName} (<code>{asn.dataGroupId}</code>)
-                </div>
-                <div>
-                  <strong>Region:</strong> {asn.region}
                 </div>
               </div>
               {asn.subsetItemIds.length > 0 && (

@@ -3,11 +3,17 @@ import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
   DataGroupAssignment,
+  DataGroupVisibilityPolicy,
   DualListOption,
   EntitlementDefinition,
   FirmEntitlementsResponse,
   FirmSummary,
 } from '../types/admin';
+import {
+  formatVisibilitySummary,
+  getScopeMeta,
+  isScopeCompatibleWithPolicy,
+} from '../utils/dataGroupPolicy';
 import { DualListBuilder } from './DualListBuilder';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowEntitlementGrid } from './WorkflowEntitlementGrid';
@@ -72,6 +78,8 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   // Selected firm & detail state
   const [selectedFirm, setSelectedFirm] = useState<FirmSummary | null>(null);
   const [firmEntitlements, setFirmEntitlements] = useState<FirmEntitlementsResponse | null>(null);
+  const [firmVisibilityPolicy, setFirmVisibilityPolicy] =
+    useState<DataGroupVisibilityPolicy | null>(null);
   const [checkedFirmCodes, setCheckedFirmCodes] = useState<string[]>([]);
   const [initialCheckedFirmCodes, setInitialCheckedFirmCodes] = useState<string[]>([]);
   const [firmAssignments, setFirmAssignments] = useState<DataGroupAssignment[]>([]);
@@ -156,14 +164,16 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
       setLoadingDetail(true);
       setLocalError(null);
       try {
-        const [settings, ent, asns] = await Promise.all([
+        const [settings, ent, asns, policy] = await Promise.all([
           api.getFirmSettings(firm.firmId),
           api.getFirmEntitlements(firm.firmId),
           api.listAssignments({ firmId: firm.firmId }),
+          api.getDataGroupVisibilityPolicy({ firmId: firm.firmId }),
         ]);
         setSelectedFirm(settings);
         setResults((prev) => prev.map((r) => (r.firmId === settings.firmId ? settings : r)));
         setFirmEntitlements(ent);
+        setFirmVisibilityPolicy(policy);
 
         const ceilingSet = new Set(ent.eemsCeilingCodes);
         const pendingRemovalsSet = new Set(ent.pendingRemovals ?? []);
@@ -283,23 +293,32 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
           id: a.dataGroupId,
           label: g ? `${g.name} (v${g.version})` : a.dataGroupName,
           sublabel: g
-            ? `${g.groupCode} · ${g.items.length} items · ${a.status}`
+            ? `${g.items.length} items · ${a.status}`
             : `ID: ${a.dataGroupId} · ${a.status}`,
-          badge: a.region,
+          badge: g ? (g.isReusable ? 'TEMPLATE' : 'FIRM-SPECIFIC') : undefined,
         });
       }
       return opts;
     }
 
+    const firmIdLower = selectedFirm.firmId.toLowerCase();
+    const assignedIds = new Set(firmAssignments.map((a) => a.dataGroupId));
     const eligibleOptions: DualListOption[] = approvedGroups
-      .filter((g) => g.region.toUpperCase() === selectedFirm.region.toUpperCase())
+      .filter((g) => {
+        const firmMatch =
+          g.isReusable || (g.targetFirmId ?? '').trim().toLowerCase() === firmIdLower;
+        if (!firmMatch) return false;
+        if (assignedIds.has(g.id)) return true;
+        return isScopeCompatibleWithPolicy(g.dataScope, firmVisibilityPolicy);
+      })
       .map((g) => {
         const asnStatus = assignmentStatusByGroupId.get(g.id);
+        const scopeLabel = getScopeMeta(g.dataScope).shortLabel;
         return {
           id: g.id,
           label: `${g.name} (v${g.version})`,
-          sublabel: `${g.groupCode} · ${g.items.length} items${asnStatus ? ` · ${asnStatus}` : ''}`,
-          badge: g.region,
+          sublabel: `${g.items.length} items · ${scopeLabel}${asnStatus ? ` · ${asnStatus}` : ''}`,
+          badge: g.isReusable ? 'TEMPLATE' : 'FIRM-SPECIFIC',
         };
       });
 
@@ -312,9 +331,9 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
           id: a.dataGroupId,
           label: g ? `${g.name} (v${g.version})` : a.dataGroupName,
           sublabel: g
-            ? `${g.groupCode} · ${g.items.length} items · ${a.status}`
+            ? `${g.items.length} items · ${a.status}`
             : `ID: ${a.dataGroupId} · ${a.status}`,
-          badge: a.region,
+          badge: g ? (g.isReusable ? 'TEMPLATE' : 'FIRM-SPECIFIC') : undefined,
         });
       }
     }
@@ -1115,17 +1134,29 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
                   id="panel-firm-data-groups"
                   aria-labelledby="tab-firm-data-groups"
                 >
+                  {firmVisibilityPolicy && (
+                    <div
+                      data-testid="firm-dg-visibility-banner"
+                      className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900"
+                    >
+                      <strong>Regional Policy ({firmVisibilityPolicy.region}</strong>
+                      {firmVisibilityPolicy.legalEntityCode
+                        ? ` · ${firmVisibilityPolicy.legalEntityCode}`
+                        : ''}
+                      <strong>):</strong> {formatVisibilitySummary(firmVisibilityPolicy)}
+                    </div>
+                  )}
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h4 className="text-sm font-semibold text-slate-900">
                         {isReadOnly
-                          ? `Firm Data Group Assignments (${selectedFirm.region})`
-                          : `Assign Approved Data Groups to Firm (${selectedFirm.region})`}
+                          ? 'Firm Data Group Assignments'
+                          : 'Assign Approved Data Groups to Client Firm'}
                       </h4>
                       <p className="text-xs text-slate-500">
                         {isReadOnly
                           ? 'Read-only view of Data Groups assigned or pending for this firm.'
-                          : 'Assigned firm Data Groups become available for MFE_ADMIN_EXT user-level subsetting.'}
+                          : 'Shows Generic Templates plus Data Groups scoped specifically to this Client firm.'}
                       </p>
                     </div>
                     {!isReadOnly && (
@@ -1152,7 +1183,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
                     availableLabel={
                       isReadOnly
                         ? 'Available Data Groups'
-                        : `Approved ${selectedFirm.region} Data Groups`
+                        : 'Eligible Approved Data Groups'
                     }
                     assignedLabel={`Assigned / Pending for ${selectedFirm.firmName}`}
                     options={firmGroupOptions}
@@ -1162,7 +1193,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
                     emptyAvailableText={
                       isReadOnly
                         ? 'All assigned groups are shown on the right'
-                        : `No additional approved ${selectedFirm.region} Data Groups available`
+                        : 'No additional eligible Data Groups available'
                     }
                     emptyAssignedText="No Data Groups assigned to this firm"
                   />

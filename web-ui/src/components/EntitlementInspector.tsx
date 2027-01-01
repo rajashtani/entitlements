@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { CAPABILITIES } from '../capabilities/capabilities';
+import React, { useEffect, useState } from 'react';
+import { CAPABILITIES, type DataGroupVisibilityPolicy } from '../capabilities/capabilities';
 import { FeatureGate, useCapabilities } from '../capabilities/CapabilityContext';
 import type { NavItem } from './Sidebar';
 
@@ -11,16 +11,50 @@ interface ApiTestResult {
 }
 
 export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ activeNav }) => {
-  const { data, buildAuthHeaders } = useCapabilities();
+  const { data, buildAuthHeaders, isAllowed } = useCapabilities();
   const [filter, setFilter] = useState<'all' | 'menu' | 'feature' | 'action'>('all');
   const [apiResult, setApiResult] = useState<ApiTestResult | null>(null);
   const [testing, setTesting] = useState(false);
+  const [visibilityPolicy, setVisibilityPolicy] = useState<DataGroupVisibilityPolicy | null>(null);
+
+  const canViewAdmin = isAllowed('ui:action:admin:view');
+  const activeLoginId = data?.profile.loginId ?? null;
+
+  useEffect(() => {
+    if (!activeLoginId || !canViewAdmin) {
+      setVisibilityPolicy(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/v1/data-groups/visibility-policy', {
+      headers: buildAuthHeaders(),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((policy: DataGroupVisibilityPolicy | null) => {
+        if (!cancelled) {
+          setVisibilityPolicy(policy);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVisibilityPolicy(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLoginId, canViewAdmin, buildAuthHeaders]);
 
   if (!data) {
     return null;
   }
 
-  const runApiTest = async (label: string, url: string, body?: Record<string, unknown>) => {
+  const runApiTest = async (
+    label: string,
+    url: string,
+    body?: Record<string, unknown>,
+    method: 'GET' | 'POST' = 'POST'
+  ) => {
     setTesting(true);
     try {
       const headers: Record<string, string> = {
@@ -28,7 +62,7 @@ export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ 
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       };
       const res = await fetch(url, {
-        method: 'POST',
+        method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -54,6 +88,19 @@ export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ 
 
   return (
     <div className="space-y-6">
+      {/* Proactive Disablement Banner */}
+      {data.userDisabled && (
+        <div
+          className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900 shadow-sm"
+          role="alert"
+        >
+          <strong>User Access Disabled (Fail-Closed):</strong>{' '}
+          <code>{data.profile.loginId}</code> has been proactively disabled in MFE (
+          <code>mfe_user_access_status.is_disabled = true</code>). All capabilities evaluate to{' '}
+          <strong>DENIED</strong> until re-enabled.
+        </div>
+      )}
+
       {/* Context Header */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -127,6 +174,29 @@ export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ 
           <button
             type="button"
             disabled={testing}
+            onClick={() => runApiTest('POST /api/v1/protected/manual-trade', '/api/v1/protected/manual-trade')}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            Test Manual Trade Endpoint
+          </button>
+          <button
+            type="button"
+            disabled={testing}
+            onClick={() =>
+              runApiTest(
+                'GET /api/v1/data-groups/visibility-policy',
+                '/api/v1/data-groups/visibility-policy',
+                undefined,
+                'GET'
+              )
+            }
+            className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-800 disabled:opacity-50"
+          >
+            Test Data Group Visibility Policy
+          </button>
+          <button
+            type="button"
+            disabled={testing}
             onClick={() =>
               runApiTest('4-Eyes Check_L1 on PAY-2026-0002 (maker=ops_supervisor)', '/api/v1/policy/evaluate-4eyes', {
                 recordId: 'PAY-2026-0002',
@@ -177,6 +247,77 @@ export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ 
           </div>
         )}
       </div>
+
+      {/* Regional Data Group Visibility Policy (when admin view is permitted) */}
+      {visibilityPolicy && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Data Group Regional Visibility Policy
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Resolved via <code>GET /api/v1/data-groups/visibility-policy</code> (
+                <code>{visibilityPolicy.regionSource}</code>)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full bg-sky-50 px-2.5 py-0.5 font-mono font-semibold text-sky-800 ring-1 ring-sky-200">
+                Region: {visibilityPolicy.region}
+              </span>
+              {visibilityPolicy.legalEntityCode && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-slate-700">
+                  LE: {visibilityPolicy.legalEntityCode}
+                </span>
+              )}
+              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-indigo-800 ring-1 ring-indigo-200">
+                Default Scope: {visibilityPolicy.defaultCreationScope}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-700">Visible Static Data Types</div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {visibilityPolicy.visibleStaticDataTypes.length > 0 ? (
+                  visibilityPolicy.visibleStaticDataTypes.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-200"
+                    >
+                      {t}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-500">None</span>
+                )}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-700">Allowed Creation Scopes</div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {visibilityPolicy.allowedCreationScopes.map((s) => (
+                  <span
+                    key={s}
+                    className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 ring-1 ring-slate-200"
+                  >
+                    {s}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-700">Feature Flags</div>
+              <div className="mt-1 space-y-0.5 font-mono text-[11px] text-slate-600">
+                <div>productEnabled: {String(visibilityPolicy.productEnabled)}</div>
+                <div>agencyDealerEnabled: {String(visibilityPolicy.agencyDealerEnabled)}</div>
+                <div>scopeToggleEnabled: {String(visibilityPolicy.scopeToggleEnabled)}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Raw EEMS + Enriched MFE side-by-side */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

@@ -81,6 +81,7 @@ public final class AdminDtos {
             String name,
             String firmName,
             String region,
+            String legalEntityCode,
             String eemsGroup,
             boolean makerCheckerEnabled,
             boolean active,
@@ -106,15 +107,37 @@ public final class AdminDtos {
     ) {
     }
 
-    public record DataGroupUpsertRequest(
-            String groupCode,
-            String name,
+    public record VisibilityFlagSetDto(
+            boolean productEnabled,
+            boolean agencyDealerEnabled
+    ) {
+    }
+
+    public record RegionalFlagMatrixEntryDto(
+            VisibilityFlagSetDto internal,
+            VisibilityFlagSetDto external
+    ) {
+    }
+
+    public record DataGroupVisibilityPolicyDto(
             String region,
-            String groupType,
-            Boolean isReusable,
+            String userType,
+            String legalEntityCode,
+            String regionSource,
+            boolean productEnabled,
+            boolean agencyDealerEnabled,
+            List<String> visibleStaticDataTypes,
+            boolean scopeToggleEnabled,
+            List<String> allowedCreationScopes,
+            String defaultCreationScope,
+            Map<String, RegionalFlagMatrixEntryDto> regionMatrix
+    ) {
+    }
+
+    public record DataGroupUpsertRequest(
+            String name,
             String targetFirmId,
-            Boolean allowsDirectIssuance,
-            Boolean placingDealerRestricted,
+            String dataScope,
             List<DataGroupItemInput> items
     ) {
     }
@@ -123,12 +146,11 @@ public final class AdminDtos {
             String draftId,
             int version,
             String name,
-            String groupType,
-            String staticDataType,
+            String dataScope,
+            boolean scopeLocked,
+            List<String> staticDataTypes,
             boolean isReusable,
             String targetFirmId,
-            boolean allowsDirectIssuance,
-            boolean placingDealerRestricted,
             String makerId,
             List<DataGroupItemDto> items
     ) {
@@ -140,13 +162,11 @@ public final class AdminDtos {
             int version,
             String parentGroupId,
             String name,
-            String region,
-            String groupType,
-            String staticDataType,
+            String dataScope,
+            boolean scopeLocked,
+            List<String> staticDataTypes,
             boolean isReusable,
             String targetFirmId,
-            boolean allowsDirectIssuance,
-            boolean placingDealerRestricted,
             String status,
             boolean isActive,
             String makerId,
@@ -219,8 +239,8 @@ public final class AdminDtos {
             String externalFirm,
             String dataGroupId,
             String dataGroupName,
-            String region,
             List<String> subsetItemIds,
+            String assignedByRole,
             String status,
             String makerId,
             String checkerId
@@ -250,13 +270,11 @@ public final class AdminDtos {
             String id,
             int version,
             String name,
-            String region,
-            String groupType,
-            String staticDataType,
+            String dataScope,
+            boolean scopeLocked,
+            List<String> staticDataTypes,
             boolean isReusable,
             String targetFirmId,
-            boolean allowsDirectIssuance,
-            boolean placingDealerRestricted,
             List<DataGroupItemDto> items
     ) {
     }

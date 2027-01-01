@@ -94,14 +94,6 @@ object IasPhase1Mappings {
                 requirement = "eems:module:Issuance_Mgmt",
                 failureReason = "Missing EEMS module Issuance_Mgmt"
             ) { it.hasModule("Issuance_Mgmt") && !it.isGidaAdmin() }
-
-            whenRequest(
-                requirement = "direct_issuance:OPERATIONS_or_mfe.allowsDirectIssuance",
-                failureReason = "Direct Issuance requires FunctionalUnit OPERATIONS or an MFE Data Group with allowsDirectIssuance=true"
-            ) { req ->
-                req.eems().functionalUnit().equals("OPERATIONS", ignoreCase = true) ||
-                    req.mfe().allowsDirectIssuance()
-            }
         }
 
         capability(
@@ -225,11 +217,6 @@ object IasPhase1Mappings {
                 requirement = "eems:module:Payments",
                 failureReason = "Missing EEMS module Payments"
             ) { it.hasModule("Payments") }
-
-            whenMfe(
-                requirement = "mfe:placingDealerRestricted=true",
-                failureReason = "MFE Data Group does not mark this dealer as placingDealerRestricted"
-            ) { it.placingDealerRestricted() }
         }
 
         // ==================== ACTIONS ====================

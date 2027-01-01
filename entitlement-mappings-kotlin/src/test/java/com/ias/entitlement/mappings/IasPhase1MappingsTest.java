@@ -92,11 +92,11 @@ class IasPhase1MappingsTest {
 
         assertTrue(eval(IasCapabilities.MENU_DASHBOARD, profile, eems, MfeContext.empty()).allowed());
         assertTrue(eval(IasCapabilities.MENU_ISSUANCE_PROGRAMS, profile, eems, MfeContext.empty()).allowed());
+        assertTrue(eval(IasCapabilities.MENU_ISSUANCE_DIRECT, profile, eems, MfeContext.empty()).allowed());
         assertTrue(eval(IasCapabilities.MENU_LEDGER, profile, eems, MfeContext.empty()).allowed());
         assertTrue(eval("ui:action:issuance:view", profile, eems, MfeContext.empty()).allowed());
 
-        // Denied without MFE elevation / Data Group
-        assertFalse(eval(IasCapabilities.MENU_ISSUANCE_DIRECT, profile, eems, MfeContext.empty()).allowed());
+        // Denied without MFE elevation
         assertFalse(eval("ui:action:issuance:create", profile, eems, MfeContext.empty()).allowed());
         assertFalse(eval("ui:action:trade-settlement:check_l1", profile, eems, MfeContext.empty()).allowed());
         assertFalse(eval(IasCapabilities.FEATURE_MANUAL_TRADE, profile, eems, MfeContext.empty()).allowed());
@@ -121,8 +121,6 @@ class IasPhase1MappingsTest {
         );
         MfeContext mfe = new MfeContext(
                 List.of("DG_EMEA_DIRECT_ISSUANCE"),
-                true,
-                false,
                 Map.of(
                         "Issuance_Mgmt", List.of("Create"),
                         "Trade_Settlement_Mgmt", List.of("Check_L1")
@@ -153,8 +151,6 @@ class IasPhase1MappingsTest {
         );
         MfeContext mfe = new MfeContext(
                 List.of("DG_AUDIT"),
-                false,
-                false,
                 Map.of("Reports", List.of("Export", "Create"))
         );
 
@@ -178,12 +174,10 @@ class IasPhase1MappingsTest {
                         "Payments", List.of("View")
                 )
         );
-        MfeContext restrictedMfe = new MfeContext(List.of("DG_PLACING_DEALER"), false, true, Map.of());
-        MfeContext unrestrictedMfe = new MfeContext(List.of("DG_DEALER"), false, false, Map.of());
+        MfeContext dealerMfe = new MfeContext(List.of("DG_PLACING_DEALER"), Map.of());
 
-        assertTrue(eval(IasCapabilities.FEATURE_MANUAL_TRADE, profile, eems, restrictedMfe).allowed());
-        assertTrue(eval(IasCapabilities.FEATURE_PLACING_DEALER_PAYMENT_RESTRICTED, profile, eems, restrictedMfe).allowed());
-        assertFalse(eval(IasCapabilities.FEATURE_PLACING_DEALER_PAYMENT_RESTRICTED, profile, eems, unrestrictedMfe).allowed());
+        assertTrue(eval(IasCapabilities.FEATURE_MANUAL_TRADE, profile, eems, dealerMfe).allowed());
+        assertTrue(eval(IasCapabilities.FEATURE_PLACING_DEALER_PAYMENT_RESTRICTED, profile, eems, dealerMfe).allowed());
     }
 
     @Test
@@ -199,7 +193,7 @@ class IasPhase1MappingsTest {
                 ),
                 Map.of("Issuance_Mgmt", List.of("View"))
         );
-        MfeContext mfe = new MfeContext(List.of("DG_DIRECT_ISSUANCE_NON_EPIM"), true, false, Map.of());
+        MfeContext mfe = new MfeContext(List.of("DG_DIRECT_ISSUANCE_NON_EPIM"), Map.of());
 
         assertTrue(eval(IasCapabilities.MENU_ISSUANCE_DIRECT, profile, eems, mfe).allowed());
         assertFalse(eval(IasCapabilities.FEATURE_MANUAL_TRADE, profile, eems, mfe).allowed());
@@ -253,8 +247,6 @@ class IasPhase1MappingsTest {
         );
         MfeContext gidaElevatedMfe = new MfeContext(
                 List.of("DG_NAM_US_CP_MTN"),
-                true,
-                false,
                 Map.of("Issuance_Mgmt", List.of("Create", "Check_L1"))
         );
         assertFalse(eval("ui:action:issuance:create", namClerkProfile, namClerkEems, MfeContext.empty()).allowed());

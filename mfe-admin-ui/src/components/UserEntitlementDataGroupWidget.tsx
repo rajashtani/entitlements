@@ -3,11 +3,17 @@ import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
   DataGroupAssignment,
+  DataGroupVisibilityPolicy,
   DualListOption,
   EntitlementDefinition,
   UserEntitlementsResponse,
   UserSearchResult,
 } from '../types/admin';
+import {
+  formatVisibilitySummary,
+  getScopeMeta,
+  isScopeCompatibleWithPolicy,
+} from '../utils/dataGroupPolicy';
 import { DualListBuilder } from './DualListBuilder';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowEntitlementGrid } from './WorkflowEntitlementGrid';
@@ -66,6 +72,8 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
   const [selectedUser, setSelectedUser] = useState<UserSearchResult | null>(null);
   const [userEntitlementDetail, setUserEntitlementDetail] =
     useState<UserEntitlementsResponse | null>(null);
+  const [userVisibilityPolicy, setUserVisibilityPolicy] =
+    useState<DataGroupVisibilityPolicy | null>(null);
   const [checkedUserCodes, setCheckedUserCodes] = useState<string[]>([]);
   const [initialCheckedUserCodes, setInitialCheckedUserCodes] = useState<string[]>([]);
   const [userAssignments, setUserAssignments] = useState<DataGroupAssignment[]>([]);
@@ -148,11 +156,13 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
       setLoadingDetail(true);
       setLocalError(null);
       try {
-        const [ent, asns] = await Promise.all([
+        const [ent, asns, policy] = await Promise.all([
           api.getUserEntitlements(user.loginId),
           api.listAssignments({ userId: user.loginId }),
+          api.getDataGroupVisibilityPolicy({ userId: user.loginId }),
         ]);
         setUserEntitlementDetail(ent);
+        setUserVisibilityPolicy(policy);
         const assignableSet = new Set(ent.assignableCodes);
         const pendingRemovalsSet = new Set(ent.pendingRemovals ?? []);
         const nextCheckedCodes = Array.from(
@@ -245,32 +255,43 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
           id: a.dataGroupId,
           label: g ? `${g.name} (v${g.version})` : a.dataGroupName,
           sublabel: g
-            ? `${g.groupCode} · ${g.items.length} items · ${a.status}`
+            ? `${g.items.length} items · ${a.status}`
             : `ID: ${a.dataGroupId} · ${a.status}`,
-          badge: a.region,
+          badge: g ? (g.isReusable ? 'TEMPLATE' : 'FIRM-SPECIFIC') : undefined,
         });
       }
       return opts;
     }
 
+    const userFirmLower = (selectedUser.externalFirm ?? '').trim().toLowerCase();
+    const assignedIds = new Set(userAssignments.map((a) => a.dataGroupId));
     return approvedGroups
       .filter((g) => {
-        if (selectedUser.userType === 'Internal') {
-          // Regional Rule: GIDA assigns EMEA Data Groups to External only; NAM supports Internal & External
-          return g.region.toUpperCase() === 'NAM';
-        }
-        return g.region.toUpperCase() === selectedUser.region.toUpperCase();
+        const firmMatch =
+          g.isReusable ||
+          Boolean(userFirmLower && (g.targetFirmId ?? '').trim().toLowerCase() === userFirmLower);
+        if (!firmMatch) return false;
+        if (assignedIds.has(g.id)) return true;
+        return isScopeCompatibleWithPolicy(g.dataScope, userVisibilityPolicy);
       })
       .map((g) => {
         const asnStatus = assignmentStatusByGroupId.get(g.id);
+        const scopeLabel = getScopeMeta(g.dataScope).shortLabel;
         return {
           id: g.id,
           label: `${g.name} (v${g.version})`,
-          sublabel: `${g.groupCode} · ${g.items.length} items${asnStatus ? ` · ${asnStatus}` : ''}`,
-          badge: g.region,
+          sublabel: `${g.items.length} items · ${scopeLabel}${asnStatus ? ` · ${asnStatus}` : ''}`,
+          badge: g.isReusable ? 'TEMPLATE' : 'FIRM-SPECIFIC',
         };
       });
-  }, [approvedGroups, selectedUser, isReadOnly, userAssignments, assignmentStatusByGroupId]);
+  }, [
+    approvedGroups,
+    selectedUser,
+    isReadOnly,
+    userAssignments,
+    assignmentStatusByGroupId,
+    userVisibilityPolicy,
+  ]);
 
   const isIsolatedRole = Boolean(
     selectedUser?.role && ISOLATED_INTERNAL_ROLES.has(selectedUser.role.toUpperCase())
@@ -972,6 +993,20 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
               {activeTab === 'data-groups' && (
                 <div role="tabpanel" id="panel-data-groups" aria-labelledby="tab-data-groups">
+                  {userVisibilityPolicy && (
+                    <div
+                      data-testid="user-dg-visibility-banner"
+                      className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900"
+                    >
+                      <strong>
+                        Regional Policy ({userVisibilityPolicy.region} · {userVisibilityPolicy.userType}
+                      </strong>
+                      {userVisibilityPolicy.legalEntityCode
+                        ? ` · ${userVisibilityPolicy.legalEntityCode}`
+                        : ''}
+                      <strong>):</strong> {formatVisibilitySummary(userVisibilityPolicy)}
+                    </div>
+                  )}
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h4 className="text-sm font-semibold text-slate-900">
@@ -981,8 +1016,8 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
                         {isReadOnly
                           ? 'Read-only view of Data Groups assigned or pending for this user.'
                           : selectedUser.userType === 'Internal'
-                            ? 'Regional Rule: Internal users may be assigned NAM Data Groups (EMEA Data Groups are strictly for External firms/users).'
-                            : `Assigning approved ${selectedUser.region} Data Groups to External user.`}
+                            ? 'Assigning Generic Template Data Groups to Internal user.'
+                            : `Assigning Generic Template or ${selectedUser.externalFirm ?? 'firm'}-scoped Data Groups to user.`}
                       </p>
                     </div>
                     {!isReadOnly && (
@@ -1017,9 +1052,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
                     emptyAvailableText={
                       isReadOnly
                         ? 'All assigned groups are shown on the right'
-                        : selectedUser.userType === 'Internal' && selectedUser.region === 'EMEA'
-                          ? 'Only NAM Data Groups are assignable to Internal users'
-                          : 'No additional Data Groups available'
+                        : 'No additional eligible Data Groups available'
                     }
                     emptyAssignedText="No Data Groups assigned to this user"
                   />

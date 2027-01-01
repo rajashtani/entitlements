@@ -3,14 +3,24 @@ import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
   DataGroupAssignment,
+  DataGroupVisibilityPolicy,
   DualListOption,
   EntitlementDefinition,
   FirmEntitlementsResponse,
   FirmSummary,
+  StaticDataType,
   UserEntitlementsResponse,
   UserSearchResult,
 } from '../types/admin';
-import { DualListBuilder } from './DualListBuilder';
+import {
+  allowedTypesForScope,
+  formatVisibilitySummary,
+} from '../utils/dataGroupPolicy';
+import {
+  DATA_GROUP_ENTITIES,
+  DataGroupEntityTab,
+  getEntityMeta,
+} from './DataGroupEntityTab';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowEntitlementGrid } from './WorkflowEntitlementGrid';
 
@@ -113,7 +123,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
 }) => {
   const isReadOnly = mode === 'readonly';
   const firmDisplayName = firmSettings?.firmName ?? externalFirm;
-  const makerCheckerOn = firmSettings?.makerCheckerEnabled ?? true;
+  const makerCheckerOn = firmSettings?.makerCheckerEnabled ?? false;
 
   // Search & pre-loaded roster state (Option B)
   const [query, setQuery] = useState('');
@@ -130,6 +140,9 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
   const [initialCheckedUserCodes, setInitialCheckedUserCodes] = useState<string[]>([]);
   const [userAssignments, setUserAssignments] = useState<DataGroupAssignment[]>([]);
   const [selectedDataGroupId, setSelectedDataGroupId] = useState<string>('');
+  const [activeSubsetEntityTab, setActiveSubsetEntityTab] = useState<StaticDataType>('PRODUCT');
+  const [firmVisibilityPolicy, setFirmVisibilityPolicy] =
+    useState<DataGroupVisibilityPolicy | null>(null);
   const [draftSubsetsByGroupId, setDraftSubsetsByGroupId] = useState<Record<string, string[]>>({});
   const [initialSubsetsByGroupId, setInitialSubsetsByGroupId] = useState<Record<string, string[]>>(
     {}
@@ -184,6 +197,26 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     setLoadingDetail(false);
     setIsDetailCollapsed(false);
   }, []);
+
+  // Load flag-driven External regional visibility policy for the tenant firm
+  useEffect(() => {
+    if (!externalFirm) {
+      setFirmVisibilityPolicy(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getDataGroupVisibilityPolicy({ firmId: externalFirm })
+      .then((policy) => {
+        if (!cancelled) setFirmVisibilityPolicy(policy);
+      })
+      .catch(() => {
+        if (!cancelled) setFirmVisibilityPolicy(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, externalFirm]);
 
   // Reset transient search and selection state when tenant firm changes
   useEffect(() => {
@@ -346,15 +379,26 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     );
   }, []);
 
-  const handleChangeSelectedGroupSubset = useCallback(
-    (nextSelectedIds: string[]) => {
+  const handleChangeSelectedGroupEntitySubset = useCallback(
+    (entityType: StaticDataType, nextEntitySelectedIds: string[]) => {
       if (isEffectiveReadOnly || !selectedDataGroupId) return;
-      setDraftSubsetsByGroupId((prev) => ({
-        ...prev,
-        [selectedDataGroupId]: nextSelectedIds,
-      }));
+      const group = firmGroups.find((g) => g.id === selectedDataGroupId);
+      if (!group) return;
+      const entityPoolIds = new Set(
+        group.items
+          .filter((it) => it.staticDataType === entityType)
+          .map((it) => it.staticDataId)
+      );
+      setDraftSubsetsByGroupId((prev) => {
+        const currentAll = prev[selectedDataGroupId] ?? [];
+        const preservedOtherEntities = currentAll.filter((id) => !entityPoolIds.has(id));
+        return {
+          ...prev,
+          [selectedDataGroupId]: [...preservedOtherEntities, ...nextEntitySelectedIds],
+        };
+      });
     },
-    [isEffectiveReadOnly, selectedDataGroupId]
+    [isEffectiveReadOnly, selectedDataGroupId, firmGroups]
   );
 
   const handleResetCurrentGroupDraft = useCallback(() => {
@@ -397,7 +441,14 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
   const handleSaveSubsetAssignment = async () => {
     if (isEffectiveReadOnly || !selectedUser || !selectedDataGroupId) return;
     const targetGroupId = selectedDataGroupId;
-    const subsetIds = draftSubsetsByGroupId[targetGroupId] ?? [];
+    const rawSubsetIds = draftSubsetsByGroupId[targetGroupId] ?? [];
+    const visibleTypeSet = new Set(visibleSubsetEntities.map((m) => m.staticDataType));
+    const visibleItemIds = new Set(
+      (activeSubsetGroup?.items ?? [])
+        .filter((it) => visibleTypeSet.has(it.staticDataType))
+        .map((it) => it.staticDataId)
+    );
+    const subsetIds = rawSubsetIds.filter((id) => visibleItemIds.has(id));
     if (subsetIds.length === 0) return;
 
     setSubmitting(true);
@@ -514,14 +565,48 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     [firmGroups, selectedDataGroupId]
   );
 
-  const subsetOptions = useMemo((): DualListOption[] => {
-    if (!activeSubsetGroup) return [];
-    return activeSubsetGroup.items.map((it) => ({
-      id: it.staticDataId,
-      label: it.name,
-      sublabel: `${it.code} · ${it.staticDataId}`,
-      badge: it.staticDataType,
-    }));
+  const visibleSubsetEntities = useMemo(() => {
+    const scopeAllowed = activeSubsetGroup
+      ? new Set(allowedTypesForScope(activeSubsetGroup.dataScope))
+      : null;
+    const regionAllowed = firmVisibilityPolicy
+      ? new Set(firmVisibilityPolicy.visibleStaticDataTypes)
+      : null;
+    return DATA_GROUP_ENTITIES.filter((meta) => {
+      if (regionAllowed && !regionAllowed.has(meta.staticDataType)) return false;
+      if (scopeAllowed && !scopeAllowed.has(meta.staticDataType)) return false;
+      return true;
+    });
+  }, [activeSubsetGroup, firmVisibilityPolicy]);
+
+  useEffect(() => {
+    if (visibleSubsetEntities.length === 0) return;
+    if (!visibleSubsetEntities.some((m) => m.staticDataType === activeSubsetEntityTab)) {
+      setActiveSubsetEntityTab(visibleSubsetEntities[0].staticDataType);
+    }
+  }, [visibleSubsetEntities, activeSubsetEntityTab]);
+
+  const subsetOptionsByType = useMemo((): Record<StaticDataType, DualListOption[]> => {
+    const map: Record<StaticDataType, DualListOption[]> = {
+      PRODUCT: [],
+      ISSUING_AGENCY: [],
+      DEALER: [],
+    };
+    if (!activeSubsetGroup) return map;
+    for (const it of activeSubsetGroup.items) {
+      if (
+        it.staticDataType === 'PRODUCT' ||
+        it.staticDataType === 'ISSUING_AGENCY' ||
+        it.staticDataType === 'DEALER'
+      ) {
+        map[it.staticDataType].push({
+          id: it.staticDataId,
+          label: it.name,
+          sublabel: `${it.code} · ${it.staticDataId}`,
+        });
+      }
+    }
+    return map;
   }, [activeSubsetGroup]);
 
   const assignmentStatusByGroupId = useMemo(() => {
@@ -1343,8 +1428,8 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                       </h4>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {isReadOnly
-                          ? `Read-only view of Data Group subsets assigned or pending for ${selectedUser.loginId}.`
-                          : `Slice an assigned firm Data Group down to specific static data items for ${selectedUser.loginId}.`}
+                          ? `Read-only view of Data Group items assigned or pending for ${selectedUser.loginId}.`
+                          : `Assign all items or specific items (Products, Issuing Agencies, Dealers) from an assigned firm Data Group to ${selectedUser.loginId}.`}
                       </p>
                     </div>
 
@@ -1425,17 +1510,106 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                   )}
 
                   {activeSubsetGroup ? (
-                    <DualListBuilder
-                      availableLabel={`Firm Pool in ${activeSubsetGroup.name}`}
-                      assignedLabel={`Subset Assigned to ${selectedUser.loginId}`}
-                      options={subsetOptions}
-                      selectedIds={activeDraftSubsetIds}
-                      baselineIds={activeGroupBaselineIds}
-                      readOnly={isEffectiveReadOnly}
-                      onChange={handleChangeSelectedGroupSubset}
-                      emptyAvailableText={`All items in ${activeSubsetGroup.name} are assigned to ${selectedUser.loginId}`}
-                      emptyAssignedText={`No subset items assigned from ${activeSubsetGroup.name}`}
-                    />
+                    <div className="space-y-4">
+                      {firmVisibilityPolicy && (
+                        <div
+                          data-testid="firm-subset-visibility-banner"
+                          className="rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900"
+                        >
+                          <strong>Region Policy ({firmVisibilityPolicy.region}</strong>
+                          {firmVisibilityPolicy.legalEntityCode
+                            ? ` · ${firmVisibilityPolicy.legalEntityCode}`
+                            : ''}
+                          <strong>):</strong> {formatVisibilitySummary(firmVisibilityPolicy)}
+                        </div>
+                      )}
+
+                      {/* Independent Entity Tabs filtered by Regional Visibility & Group Scope */}
+                      <div
+                        role="tablist"
+                        aria-label="Data Group entity tabs"
+                        className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+                      >
+                        {visibleSubsetEntities.map((meta) => {
+                          const isActive = activeSubsetEntityTab === meta.staticDataType;
+                          const poolOptions = subsetOptionsByType[meta.staticDataType];
+                          const poolIdSet = new Set(poolOptions.map((o) => o.id));
+                          const selectedCount = activeDraftSubsetIds.filter((id) =>
+                            poolIdSet.has(id)
+                          ).length;
+
+                          return (
+                            <button
+                              key={meta.staticDataType}
+                              type="button"
+                              role="tab"
+                              id={`tab-entity-${meta.staticDataType}`}
+                              data-testid={`subset-entity-tab-${meta.staticDataType}`}
+                              aria-selected={isActive}
+                              aria-controls={`panel-entity-${meta.staticDataType}`}
+                              onClick={() => setActiveSubsetEntityTab(meta.staticDataType)}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                isActive
+                                  ? 'bg-slate-900 text-white'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              <span>{meta.tabLabel}</span>
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                  isActive
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {selectedCount}/{poolOptions.length}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {(() => {
+                        const entityType = activeSubsetEntityTab;
+                        const meta = getEntityMeta(entityType);
+                        const poolOptions = subsetOptionsByType[entityType];
+                        const poolIdSet = new Set(poolOptions.map((o) => o.id));
+                        const entitySelectedIds = activeDraftSubsetIds.filter((id) =>
+                          poolIdSet.has(id)
+                        );
+                        const entityBaselineIds = activeGroupBaselineIds
+                          ? activeGroupBaselineIds.filter((id) => poolIdSet.has(id))
+                          : undefined;
+
+                        if (poolOptions.length === 0) {
+                          return (
+                            <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-4 text-xs text-slate-500">
+                              <strong>{activeSubsetGroup.name}</strong> does not include any{' '}
+                              {meta.pluralLabel.toLowerCase()}.
+                            </p>
+                          );
+                        }
+
+                        return (
+                          <DataGroupEntityTab
+                            key={`${activeSubsetGroup.id}-${entityType}`}
+                            entityType={entityType}
+                            options={poolOptions}
+                            selectedIds={entitySelectedIds}
+                            baselineIds={entityBaselineIds}
+                            readOnly={isEffectiveReadOnly}
+                            title={`${isEffectiveReadOnly ? 'Inspect' : 'Assign'} ${meta.pluralLabel} from ${activeSubsetGroup.name}`}
+                            availableLabel={`Firm Pool (${meta.tabLabel})`}
+                            assignedLabel={`Assigned to ${selectedUser.loginId}`}
+                            emptyAvailableText={`All ${meta.pluralLabel.toLowerCase()} in ${activeSubsetGroup.name} are assigned to ${selectedUser.loginId}`}
+                            emptyAssignedText={`No ${meta.pluralLabel.toLowerCase()} assigned to ${selectedUser.loginId}`}
+                            onChange={(nextIds) =>
+                              handleChangeSelectedGroupEntitySubset(entityType, nextIds)
+                            }
+                          />
+                        );
+                      })()}
+                    </div>
                   ) : (
                     <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
                       No Data Groups are currently assigned to {firmDisplayName} by GIDA.

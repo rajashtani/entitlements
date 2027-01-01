@@ -4,6 +4,7 @@ import type {
   DataGroupAssignment,
   DataGroupAssignmentRequest,
   DataGroupUpsertRequest,
+  DataGroupVisibilityPolicy,
   DisableUserResponse,
   EntitlementCatalogResponse,
   FirmEntitlementsResponse,
@@ -118,13 +119,26 @@ export function createAdminApiClient(config: AdminClientConfig) {
       return request<UserSearchResult[]>(`/api/v1/firms/${encodeURIComponent(firmId)}/users`);
     },
 
+    getDataGroupVisibilityPolicy(params?: {
+      firmId?: string;
+      userId?: string;
+      region?: string;
+      userType?: string;
+    }): Promise<DataGroupVisibilityPolicy> {
+      const qsParams = new URLSearchParams();
+      if (params?.firmId) qsParams.set('firmId', params.firmId);
+      if (params?.userId) qsParams.set('userId', params.userId);
+      if (params?.region) qsParams.set('region', params.region);
+      if (params?.userType) qsParams.set('userType', params.userType);
+      const qs = qsParams.toString() ? `?${qsParams.toString()}` : '';
+      return request<DataGroupVisibilityPolicy>(`/api/v1/data-groups/visibility-policy${qs}`);
+    },
+
     listDataGroups(
-      region?: string,
       staticDataType?: StaticDataType,
       query?: string
     ): Promise<DataGroup[]> {
       const params = new URLSearchParams();
-      if (region) params.set('region', region);
       if (staticDataType) params.set('staticDataType', staticDataType);
       if (query !== undefined) params.set('q', query);
       const qs = params.toString() ? `?${params.toString()}` : '';

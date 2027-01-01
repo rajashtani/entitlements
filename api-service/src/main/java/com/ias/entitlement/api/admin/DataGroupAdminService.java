@@ -16,62 +16,61 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Data Group lifecycle administration ({@code MFE_ADMIN_BIZ} authoring, versioned draft edits {@code vN -> vN+1},
- * {@code PENDING_APPROVAL}-only deletion, deactivation, and role-scoped listing).
+ * Generic, region-agnostic Data Group lifecycle administration ({@code MFE_ADMIN_BIZ} authoring of
+ * Product, Issuing Agency, and Dealer collections as Generic Templates or Firm-Specific groups,
+ * versioned draft edits {@code vN -> vN+1}, {@code PENDING_APPROVAL}-only deletion, deactivation,
+ * and role-scoped listing).
  */
 @Service
 public class DataGroupAdminService {
 
-    private static final Set<String> SUPPORTED_REGIONS = Set.of("EMEA", "NAM");
-    private static final Set<String> EMEA_ITEM_TYPES = Set.of("ISSUING_AGENCY", "DEALER");
-    private static final Set<String> NAM_ITEM_TYPES = Set.of("PRODUCT");
+    private static final List<String> CANONICAL_STATIC_TYPE_ORDER =
+            List.of("PRODUCT", "ISSUING_AGENCY", "DEALER");
     public static final int MIN_SEARCH_QUERY_LENGTH = 3;
     public static final int MAX_SEARCH_RESULTS = 50;
 
     private final JdbcClient jdbcClient;
     private final StaticDataProvider staticDataProvider;
     private final AuditLogService auditLogService;
+    private final RegionEvaluationService regionEvaluationService;
 
     public DataGroupAdminService(
             JdbcClient jdbcClient,
             StaticDataProvider staticDataProvider,
-            AuditLogService auditLogService
+            AuditLogService auditLogService,
+            RegionEvaluationService regionEvaluationService
     ) {
         this.jdbcClient = jdbcClient;
         this.staticDataProvider = staticDataProvider;
         this.auditLogService = auditLogService;
+        this.regionEvaluationService = regionEvaluationService;
     }
 
-    public List<AdminDtos.DataGroupDto> listDataGroups(IasUserPrincipal caller, String regionFilter) {
-        return listDataGroups(caller, regionFilter, null, null);
+    public List<AdminDtos.DataGroupDto> listDataGroups(IasUserPrincipal caller) {
+        return listDataGroups(caller, null, null);
     }
 
     public List<AdminDtos.DataGroupDto> listDataGroups(
             IasUserPrincipal caller,
-            String regionFilter,
             String staticDataTypeFilter
     ) {
-        return listDataGroups(caller, regionFilter, staticDataTypeFilter, null);
+        return listDataGroups(caller, staticDataTypeFilter, null);
     }
 
     public List<AdminDtos.DataGroupDto> listDataGroups(
             IasUserPrincipal caller,
-            String regionFilter,
             String staticDataTypeFilter,
             String query
     ) {
         String callerRole = caller.role() == null ? "" : caller.role().toUpperCase(Locale.ROOT);
-        String normalizedRegion = (regionFilter == null || regionFilter.isBlank())
-                ? null
-                : regionFilter.trim().toUpperCase(Locale.ROOT);
         String normalizedStaticDataType = (staticDataTypeFilter == null || staticDataTypeFilter.isBlank())
                 ? null
-                : LocalJsonStaticDataProvider.normalizeAndValidateType(staticDataTypeFilter);
+                : StaticDataProvider.normalizeAndValidateType(staticDataTypeFilter);
         String normalizedQueryLower = validateOptionalSearchQuery(query);
 
         if ("MFE_ADMIN_EXT".equals(callerRole)) {
             List<AdminDtos.DataGroupDto> firmGroups =
-                    listFirmAssignedDataGroups(caller.externalFirm(), normalizedRegion, normalizedStaticDataType);
+                    listFirmAssignedDataGroups(caller.externalFirm(), normalizedStaticDataType);
             if (normalizedQueryLower == null) {
                 return firmGroups;
             }
@@ -82,13 +81,13 @@ public class DataGroupAdminService {
         }
 
         List<DbDataGroupRow> rows = jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE is_active = true
                   AND status IN ('ACTIVE', 'PENDING_APPROVAL')
-                ORDER BY region, group_code, version
+                ORDER BY group_code, version
                 """)
                 .query(this::mapGroupRow)
                 .list();
@@ -97,9 +96,6 @@ public class DataGroupAdminService {
         List<DbDataGroupRow> primaryRows = new ArrayList<>();
 
         for (DbDataGroupRow row : rows) {
-            if (normalizedRegion != null && !normalizedRegion.equalsIgnoreCase(row.region())) {
-                continue;
-            }
             if ("PENDING_APPROVAL".equals(row.status()) && row.parentGroupId() != null) {
                 pendingChildByParentId.put(row.parentGroupId(), row);
             } else if ("MFE_ADMIN_GIDA".equals(callerRole)) {
@@ -115,7 +111,7 @@ public class DataGroupAdminService {
         var stream = primaryRows.stream()
                 .map(row -> toDto(row, pendingChildByParentId.get(row.id())))
                 .filter(dto -> normalizedStaticDataType == null
-                        || normalizedStaticDataType.equalsIgnoreCase(dto.staticDataType()));
+                        || containsStaticDataType(dto, normalizedStaticDataType));
 
         if (normalizedQueryLower != null) {
             return stream
@@ -139,38 +135,26 @@ public class DataGroupAdminService {
             AdminDtos.DataGroupUpsertRequest request
     ) {
         requireBizAdmin(caller);
-        ValidatedInput input = validateUpsertInput(request, null);
+        ValidatedInput input = validateUpsertInput(request, null, false);
 
-        String baseCode = (request.groupCode() != null && !request.groupCode().isBlank())
-                ? sanitizeCode(request.groupCode())
-                : "DG_" + input.region() + "_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-
-        if (findRowById(baseCode).isPresent()) {
-            throw AdminProblemException.conflict(
-                    "duplicate-data-group-code",
-                    "Data Group with code/id '" + baseCode + "' already exists"
-            );
-        }
+        String baseCode = generateUniqueGroupCode();
 
         jdbcClient.sql("""
                 INSERT INTO mfe_data_groups
-                    (id, group_code, version, parent_group_id, name, region, group_type,
-                     is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                    (id, group_code, version, parent_group_id, name,
+                     data_scope, is_reusable, target_firm_id,
                      status, is_active, maker_id, checker_id)
                 VALUES
-                    (:id, :groupCode, 1, NULL, :name, :region, :groupType,
-                     :isReusable, :targetFirmId, :allowsDirectIssuance, :placingDealerRestricted,
+                    (:id, :groupCode, 1, NULL, :name,
+                     :dataScope, :isReusable, :targetFirmId,
                      'PENDING_APPROVAL', true, :makerId, NULL)
                 """)
                 .param("id", baseCode)
                 .param("groupCode", baseCode)
                 .param("name", input.name())
-                .param("region", input.region())
-                .param("groupType", input.groupType())
+                .param("dataScope", input.dataScope().name())
                 .param("isReusable", input.isReusable())
                 .param("targetFirmId", input.targetFirmId())
-                .param("allowsDirectIssuance", input.allowsDirectIssuance())
-                .param("placingDealerRestricted", input.placingDealerRestricted())
                 .param("makerId", caller.loginId())
                 .update();
 
@@ -184,7 +168,8 @@ public class DataGroupAdminService {
                 Map.of(
                         "groupCode", baseCode,
                         "version", 1,
-                        "region", input.region(),
+                        "dataScope", input.dataScope().name(),
+                        "isReusable", input.isReusable(),
                         "status", "PENDING_APPROVAL",
                         "itemCount", input.items().size()
                 )
@@ -207,27 +192,25 @@ public class DataGroupAdminService {
                         "Active Data Group '" + id + "' was not found"
                 ));
 
-        ValidatedInput input = validateUpsertInput(request, existing.region());
+        DataGroupScope existingScope = DataGroupScope.fromString(existing.dataScope());
+        boolean scopeLocked = existing.isScopeLocked();
+        ValidatedInput input = validateUpsertInput(request, existingScope, scopeLocked);
 
         if ("PENDING_APPROVAL".equals(existing.status())) {
-            // Direct update to an unapproved draft (v1 or vN+1)
+            // Direct update to an unapproved draft (v1 allows scope change; vN+1 keeps locked scope)
             jdbcClient.sql("""
                     UPDATE mfe_data_groups
                     SET name = :name,
-                        group_type = :groupType,
+                        data_scope = :dataScope,
                         is_reusable = :isReusable,
                         target_firm_id = :targetFirmId,
-                        allows_direct_issuance = :allowsDirectIssuance,
-                        placing_dealer_restricted = :placingDealerRestricted,
                         maker_id = :makerId
                     WHERE id = :id
                     """)
                     .param("name", input.name())
-                    .param("groupType", input.groupType())
+                    .param("dataScope", input.dataScope().name())
                     .param("isReusable", input.isReusable())
                     .param("targetFirmId", input.targetFirmId())
-                    .param("allowsDirectIssuance", input.allowsDirectIssuance())
-                    .param("placingDealerRestricted", input.placingDealerRestricted())
                     .param("makerId", caller.loginId())
                     .param("id", existing.id())
                     .update();
@@ -242,6 +225,8 @@ public class DataGroupAdminService {
                     Map.of(
                             "groupCode", existing.groupCode(),
                             "version", existing.version(),
+                            "dataScope", input.dataScope().name(),
+                            "isReusable", input.isReusable(),
                             "status", "PENDING_APPROVAL",
                             "itemCount", input.items().size()
                     )
@@ -268,20 +253,16 @@ public class DataGroupAdminService {
             jdbcClient.sql("""
                     UPDATE mfe_data_groups
                     SET name = :name,
-                        group_type = :groupType,
+                        data_scope = :dataScope,
                         is_reusable = :isReusable,
                         target_firm_id = :targetFirmId,
-                        allows_direct_issuance = :allowsDirectIssuance,
-                        placing_dealer_restricted = :placingDealerRestricted,
                         maker_id = :makerId
                     WHERE id = :id
                     """)
                     .param("name", input.name())
-                    .param("groupType", input.groupType())
+                    .param("dataScope", input.dataScope().name())
                     .param("isReusable", input.isReusable())
                     .param("targetFirmId", input.targetFirmId())
-                    .param("allowsDirectIssuance", input.allowsDirectIssuance())
-                    .param("placingDealerRestricted", input.placingDealerRestricted())
                     .param("makerId", caller.loginId())
                     .param("id", draftId)
                     .update();
@@ -296,12 +277,12 @@ public class DataGroupAdminService {
 
             jdbcClient.sql("""
                     INSERT INTO mfe_data_groups
-                        (id, group_code, version, parent_group_id, name, region, group_type,
-                         is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                        (id, group_code, version, parent_group_id, name,
+                         data_scope, is_reusable, target_firm_id,
                          status, is_active, maker_id, checker_id)
                     VALUES
-                        (:id, :groupCode, :version, :parentGroupId, :name, :region, :groupType,
-                         :isReusable, :targetFirmId, :allowsDirectIssuance, :placingDealerRestricted,
+                        (:id, :groupCode, :version, :parentGroupId, :name,
+                         :dataScope, :isReusable, :targetFirmId,
                          'PENDING_APPROVAL', true, :makerId, NULL)
                     """)
                     .param("id", draftId)
@@ -309,12 +290,9 @@ public class DataGroupAdminService {
                     .param("version", draftVersion)
                     .param("parentGroupId", existing.id())
                     .param("name", input.name())
-                    .param("region", existing.region())
-                    .param("groupType", input.groupType())
+                    .param("dataScope", input.dataScope().name())
                     .param("isReusable", input.isReusable())
                     .param("targetFirmId", input.targetFirmId())
-                    .param("allowsDirectIssuance", input.allowsDirectIssuance())
-                    .param("placingDealerRestricted", input.placingDealerRestricted())
                     .param("makerId", caller.loginId())
                     .update();
 
@@ -330,6 +308,8 @@ public class DataGroupAdminService {
                         "activeGroupId", existing.id(),
                         "activeVersion", existing.version(),
                         "draftVersion", draftVersion,
+                        "dataScope", input.dataScope().name(),
+                        "isReusable", input.isReusable(),
                         "status", "PENDING_APPROVAL",
                         "itemCount", input.items().size()
                 )
@@ -400,59 +380,87 @@ public class DataGroupAdminService {
     }
 
     public List<AdminDtos.DataGroupItemDto> loadResolvedItems(String dataGroupId) {
-        Map<String, AdminDtos.StaticDataItemDto> catalog = staticDataProvider.indexAllById();
-        return jdbcClient.sql("""
+        List<RawGroupItemRow> rawRows = jdbcClient.sql("""
                 SELECT id, static_data_type, static_data_id
                 FROM mfe_data_group_items
                 WHERE data_group_id = :dataGroupId
                 ORDER BY static_data_type, static_data_id
                 """)
                 .param("dataGroupId", dataGroupId)
-                .query((rs, rowNum) -> {
-                    String itemId = rs.getString("id");
-                    String type = rs.getString("static_data_type");
-                    String staticId = rs.getString("static_data_id");
-                    AdminDtos.StaticDataItemDto meta = catalog.get(staticId);
-                    return new AdminDtos.DataGroupItemDto(
-                            itemId,
-                            type,
-                            staticId,
-                            meta != null ? meta.code() : staticId,
-                            meta != null ? meta.name() : staticId,
-                            meta != null ? meta.region() : null
-                    );
-                })
+                .query((rs, rowNum) -> new RawGroupItemRow(
+                        rs.getString("id"),
+                        rs.getString("static_data_type"),
+                        rs.getString("static_data_id")
+                ))
                 .list();
+
+        if (rawRows.isEmpty()) {
+            return List.of();
+        }
+
+        // Batch-resolve per entity type so future Reference Data clients call each entity endpoint once
+        // and IDs never collide across PRODUCT / ISSUING_AGENCY / DEALER.
+        Map<String, Set<String>> idsByType = new LinkedHashMap<>();
+        for (RawGroupItemRow row : rawRows) {
+            idsByType.computeIfAbsent(row.staticDataType(), ignored -> new LinkedHashSet<>())
+                    .add(row.staticDataId());
+        }
+
+        Map<String, Map<String, AdminDtos.StaticDataItemDto>> resolvedByType = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : idsByType.entrySet()) {
+            resolvedByType.put(
+                    entry.getKey(),
+                    staticDataProvider.findByIds(entry.getKey(), entry.getValue())
+            );
+        }
+
+        List<AdminDtos.DataGroupItemDto> resolved = new ArrayList<>(rawRows.size());
+        for (RawGroupItemRow row : rawRows) {
+            AdminDtos.StaticDataItemDto meta = resolvedByType
+                    .getOrDefault(row.staticDataType(), Map.of())
+                    .get(row.staticDataId());
+            resolved.add(new AdminDtos.DataGroupItemDto(
+                    row.id(),
+                    row.staticDataType(),
+                    row.staticDataId(),
+                    meta != null ? meta.code() : row.staticDataId(),
+                    meta != null ? meta.name() : row.staticDataId(),
+                    meta != null ? meta.region() : null
+            ));
+        }
+        return resolved;
     }
 
-    public static String resolveStaticDataType(
-            List<AdminDtos.DataGroupItemDto> items,
-            String region,
-            String groupType
-    ) {
-        if (items != null && !items.isEmpty()) {
-            return items.getFirst().staticDataType();
+    public static List<String> resolveStaticDataTypes(List<AdminDtos.DataGroupItemDto> items) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
         }
-        if ("NAM".equalsIgnoreCase(region) || "PRODUCT_BUNDLE".equalsIgnoreCase(groupType)) {
-            return "PRODUCT";
+        Set<String> present = new LinkedHashSet<>();
+        for (AdminDtos.DataGroupItemDto item : items) {
+            if (item.staticDataType() != null && !item.staticDataType().isBlank()) {
+                present.add(item.staticDataType().trim().toUpperCase(Locale.ROOT));
+            }
         }
-        if ("DEALER".equalsIgnoreCase(groupType)) {
-            return "DEALER";
+        List<String> ordered = new ArrayList<>();
+        for (String canonical : CANONICAL_STATIC_TYPE_ORDER) {
+            if (present.remove(canonical)) {
+                ordered.add(canonical);
+            }
         }
-        return "ISSUING_AGENCY";
+        ordered.addAll(present);
+        return List.copyOf(ordered);
     }
 
     private List<AdminDtos.DataGroupDto> listFirmAssignedDataGroups(
             String externalFirm,
-            String regionFilter,
             String staticDataTypeFilter
     ) {
         if (externalFirm == null || externalFirm.isBlank()) {
             return List.of();
         }
         List<DbDataGroupRow> rows = jdbcClient.sql("""
-                SELECT DISTINCT g.id, g.group_code, g.version, g.parent_group_id, g.name, g.region, g.group_type,
-                       g.is_reusable, g.target_firm_id, g.allows_direct_issuance, g.placing_dealer_restricted,
+                SELECT DISTINCT g.id, g.group_code, g.version, g.parent_group_id, g.name,
+                       g.data_scope, g.is_reusable, g.target_firm_id,
                        g.status, g.is_active, g.maker_id, g.checker_id
                 FROM mfe_user_data_group_assignments a
                 JOIN mfe_data_groups g ON g.id = a.data_group_id
@@ -461,23 +469,33 @@ public class DataGroupAdminService {
                   AND a.status = 'ACTIVE'
                   AND g.status = 'ACTIVE'
                   AND g.is_active = true
-                ORDER BY g.region, g.name
+                ORDER BY g.name
                 """)
                 .param("firmId", externalFirm)
                 .query(this::mapGroupRow)
                 .list();
 
         return rows.stream()
-                .filter(r -> regionFilter == null || regionFilter.equalsIgnoreCase(r.region()))
                 .map(r -> toDto(r, null))
                 .filter(dto -> staticDataTypeFilter == null
-                        || staticDataTypeFilter.equalsIgnoreCase(dto.staticDataType()))
+                        || containsStaticDataType(dto, staticDataTypeFilter))
                 .toList();
+    }
+
+    private static boolean containsStaticDataType(AdminDtos.DataGroupDto dto, String staticDataType) {
+        if (dto.staticDataTypes() != null
+                && dto.staticDataTypes().stream().anyMatch(t -> staticDataType.equalsIgnoreCase(t))) {
+            return true;
+        }
+        AdminDtos.PendingDraftSummaryDto draft = dto.pendingDraft();
+        return draft != null
+                && draft.staticDataTypes() != null
+                && draft.staticDataTypes().stream().anyMatch(t -> staticDataType.equalsIgnoreCase(t));
     }
 
     private AdminDtos.DataGroupDto toDto(DbDataGroupRow row, DbDataGroupRow pendingChild) {
         List<AdminDtos.DataGroupItemDto> items = loadResolvedItems(row.id());
-        String staticDataType = resolveStaticDataType(items, row.region(), row.groupType());
+        List<String> staticDataTypes = resolveStaticDataTypes(items);
         AdminDtos.PendingDraftSummaryDto pendingSummary = null;
         if (pendingChild != null) {
             List<AdminDtos.DataGroupItemDto> draftItems = loadResolvedItems(pendingChild.id());
@@ -485,12 +503,11 @@ public class DataGroupAdminService {
                     pendingChild.id(),
                     pendingChild.version(),
                     pendingChild.name(),
-                    pendingChild.groupType(),
-                    resolveStaticDataType(draftItems, pendingChild.region(), pendingChild.groupType()),
+                    pendingChild.dataScope(),
+                    pendingChild.isScopeLocked(),
+                    resolveStaticDataTypes(draftItems),
                     pendingChild.isReusable(),
                     pendingChild.targetFirmId(),
-                    pendingChild.allowsDirectIssuance(),
-                    pendingChild.placingDealerRestricted(),
                     pendingChild.makerId(),
                     draftItems
             );
@@ -501,13 +518,11 @@ public class DataGroupAdminService {
                 row.version(),
                 row.parentGroupId(),
                 row.name(),
-                row.region(),
-                row.groupType(),
-                staticDataType,
+                row.dataScope(),
+                row.isScopeLocked(),
+                staticDataTypes,
                 row.isReusable(),
                 row.targetFirmId(),
-                row.allowsDirectIssuance(),
-                row.placingDealerRestricted(),
                 row.status(),
                 row.isActive(),
                 row.makerId(),
@@ -520,8 +535,8 @@ public class DataGroupAdminService {
 
     private Optional<DbDataGroupRow> findRowById(String id) {
         return jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE id = :id
@@ -533,8 +548,8 @@ public class DataGroupAdminService {
 
     private Optional<DbDataGroupRow> findPendingChildDraft(String parentId) {
         return jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE parent_group_id = :parentId
@@ -553,6 +568,16 @@ public class DataGroupAdminService {
                 .optional()
                 .orElse(1);
         return (maxVer == null ? 1 : maxVer) + 1;
+    }
+
+    private String generateUniqueGroupCode() {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            String candidate = "DG_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+            if (findRowById(candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+        return "DG_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
     private void replaceGroupItems(String dataGroupId, List<AdminDtos.DataGroupItemInput> items) {
@@ -576,18 +601,13 @@ public class DataGroupAdminService {
         }
     }
 
-    private ValidatedInput validateUpsertInput(AdminDtos.DataGroupUpsertRequest req, String lockedRegion) {
+    private ValidatedInput validateUpsertInput(
+            AdminDtos.DataGroupUpsertRequest req,
+            DataGroupScope existingScope,
+            boolean scopeLocked
+    ) {
         if (req == null || req.name() == null || req.name().isBlank()) {
             throw AdminProblemException.badRequest("missing-data-group-name", "Data Group name is required");
-        }
-        String region = lockedRegion != null
-                ? lockedRegion
-                : (req.region() == null ? "" : req.region().trim().toUpperCase(Locale.ROOT));
-        if (!SUPPORTED_REGIONS.contains(region)) {
-            throw AdminProblemException.badRequest(
-                    "invalid-data-group-region",
-                    "Data Group region must be EMEA or NAM"
-            );
         }
         if (req.items() == null || req.items().isEmpty()) {
             throw AdminProblemException.badRequest(
@@ -596,26 +616,52 @@ public class DataGroupAdminService {
             );
         }
 
-        Set<String> allowedTypes = "EMEA".equals(region) ? EMEA_ITEM_TYPES : NAM_ITEM_TYPES;
-        Set<String> seenKeys = new LinkedHashSet<>();
-        List<AdminDtos.DataGroupItemInput> normalizedItems = new ArrayList<>();
-        String groupStaticDataType = null;
-
-        for (AdminDtos.DataGroupItemInput raw : req.items()) {
-            String type = LocalJsonStaticDataProvider.normalizeAndValidateType(raw.staticDataType());
-            if (!allowedTypes.contains(type)) {
+        DataGroupScope resolvedScope;
+        if (scopeLocked && existingScope != null) {
+            if (req.dataScope() != null && !req.dataScope().isBlank()) {
+                DataGroupScope requestedScope = DataGroupScope.fromString(req.dataScope());
+                if (requestedScope != existingScope) {
+                    throw AdminProblemException.conflict(
+                            "data-group-scope-immutable",
+                            "Data Group scope '" + existingScope.name()
+                                    + "' is immutable after Checker confirmation and cannot be changed to '"
+                                    + requestedScope.name() + "'"
+                    );
+                }
+            }
+            resolvedScope = existingScope;
+        } else if (req.dataScope() != null && !req.dataScope().isBlank()) {
+            resolvedScope = DataGroupScope.fromString(req.dataScope());
+            List<DataGroupScope> allowedScopes = regionEvaluationService.allowedCreationScopes();
+            if (!allowedScopes.contains(resolvedScope)) {
                 throw AdminProblemException.badRequest(
-                        "invalid-regional-static-data-type",
-                        "Region " + region + " Data Groups allow only " + allowedTypes + " (received " + type + ")"
+                        "data-group-scope-disabled-by-flag",
+                        "Data Group scope '" + resolvedScope.name()
+                                + "' is not enabled by feature flags (allowed: " + allowedScopes + ")"
                 );
             }
-            if (groupStaticDataType == null) {
-                groupStaticDataType = type;
-            } else if (!groupStaticDataType.equals(type)) {
+        } else if (existingScope != null) {
+            resolvedScope = existingScope;
+        } else {
+            resolvedScope = DataGroupScope.inferFromItems(req.items());
+        }
+
+        Set<String> seenKeys = new LinkedHashSet<>();
+        List<AdminDtos.DataGroupItemInput> normalizedItems = new ArrayList<>();
+
+        for (AdminDtos.DataGroupItemInput raw : req.items()) {
+            if (raw == null) {
                 throw AdminProblemException.badRequest(
-                        "mixed-static-data-types-not-allowed",
-                        "A Data Group must contain items of a single staticDataType (cannot mix "
-                                + groupStaticDataType + " and " + type + ")"
+                        "invalid-static-data-item",
+                        "Data Group item entry cannot be null"
+                );
+            }
+            String type = StaticDataProvider.normalizeAndValidateType(raw.staticDataType());
+            if (!resolvedScope.allowsStaticDataType(type)) {
+                throw AdminProblemException.badRequest(
+                        "item-excluded-by-data-group-scope",
+                        "Static Data item type '" + type
+                                + "' is not permitted in a Data Group with scope " + resolvedScope.name()
                 );
             }
             AdminDtos.StaticDataItemDto staticItem = staticDataProvider.findById(type, raw.staticDataId())
@@ -629,26 +675,44 @@ public class DataGroupAdminService {
             }
         }
 
-        boolean isReusable = req.isReusable() == null || req.isReusable();
-        String targetFirmId = (!isReusable && req.targetFirmId() != null && !req.targetFirmId().isBlank())
-                ? req.targetFirmId().trim()
-                : null;
-        String groupType = (req.groupType() == null || req.groupType().isBlank())
-                ? switch (groupStaticDataType != null ? groupStaticDataType : "") {
-                    case "PRODUCT" -> "PRODUCT_BUNDLE";
-                    case "DEALER" -> "DEALER";
-                    default -> "ISSUER";
-                }
-                : req.groupType().trim().toUpperCase(Locale.ROOT);
+        String rawTargetFirm = req.targetFirmId() == null ? "" : req.targetFirmId().trim();
+        String targetFirmId = null;
+        boolean isReusable = true;
+
+        if (!rawTargetFirm.isEmpty()) {
+            String resolvedFirmId = jdbcClient.sql("""
+                    SELECT firm_id
+                    FROM firm_settings
+                    WHERE LOWER(firm_id) = LOWER(:firmId)
+                      AND is_active = true
+                    """)
+                    .param("firmId", rawTargetFirm)
+                    .query(String.class)
+                    .optional()
+                    .orElseThrow(() -> AdminProblemException.badRequest(
+                            "unknown-target-firm",
+                            "Target Client firm '" + rawTargetFirm + "' does not exist or is inactive"
+                    ));
+            AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
+                    regionEvaluationService.evaluatePolicyForFirm(resolvedFirmId);
+            if (!regionEvaluationService.isScopeCompatibleWithPolicy(resolvedScope, firmPolicy)) {
+                throw AdminProblemException.badRequest(
+                        "scope-incompatible-with-firm-region",
+                        "Data Group scope '" + resolvedScope.name()
+                                + "' is not compatible with Client firm '" + resolvedFirmId
+                                + "' region '" + firmPolicy.region()
+                                + "' (visible types: " + firmPolicy.visibleStaticDataTypes() + ")"
+                );
+            }
+            targetFirmId = resolvedFirmId;
+            isReusable = false;
+        }
 
         return new ValidatedInput(
                 req.name().trim(),
-                region,
-                groupType,
+                resolvedScope,
                 isReusable,
                 targetFirmId,
-                Boolean.TRUE.equals(req.allowsDirectIssuance()),
-                Boolean.TRUE.equals(req.placingDealerRestricted()),
                 normalizedItems
         );
     }
@@ -680,9 +744,7 @@ public class DataGroupAdminService {
         if (containsIgnoreCase(dto.id(), qLower)) return true;
         if (containsIgnoreCase(dto.groupCode(), qLower)) return true;
         if (containsIgnoreCase(dto.name(), qLower)) return true;
-        if (containsIgnoreCase(dto.region(), qLower)) return true;
-        if (containsIgnoreCase(dto.groupType(), qLower)) return true;
-        if (containsIgnoreCase(dto.staticDataType(), qLower)) return true;
+        if (matchesTypesQuery(dto.staticDataTypes(), qLower)) return true;
         if (containsIgnoreCase(dto.targetFirmId(), qLower)) return true;
         if (containsIgnoreCase(dto.makerId(), qLower)) return true;
         if (containsIgnoreCase(dto.checkerId(), qLower)) return true;
@@ -692,11 +754,22 @@ public class DataGroupAdminService {
         if (draft != null) {
             if (containsIgnoreCase(draft.draftId(), qLower)) return true;
             if (containsIgnoreCase(draft.name(), qLower)) return true;
-            if (containsIgnoreCase(draft.groupType(), qLower)) return true;
-            if (containsIgnoreCase(draft.staticDataType(), qLower)) return true;
+            if (matchesTypesQuery(draft.staticDataTypes(), qLower)) return true;
             if (containsIgnoreCase(draft.targetFirmId(), qLower)) return true;
             if (containsIgnoreCase(draft.makerId(), qLower)) return true;
             if (matchesItemsQuery(draft.items(), qLower)) return true;
+        }
+        return false;
+    }
+
+    private static boolean matchesTypesQuery(List<String> types, String qLower) {
+        if (types == null) {
+            return false;
+        }
+        for (String t : types) {
+            if (containsIgnoreCase(t, qLower)) {
+                return true;
+            }
         }
         return false;
     }
@@ -719,23 +792,17 @@ public class DataGroupAdminService {
         return value != null && value.toLowerCase(Locale.ROOT).contains(needleLower);
     }
 
-    private static String sanitizeCode(String raw) {
-        return raw.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_\\-]", "_");
-    }
-
     DbDataGroupRow mapGroupRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        String rawScope = rs.getString("data_scope");
         return new DbDataGroupRow(
                 rs.getString("id"),
                 rs.getString("group_code"),
                 rs.getInt("version"),
                 rs.getString("parent_group_id"),
                 rs.getString("name"),
-                rs.getString("region"),
-                rs.getString("group_type"),
+                (rawScope == null || rawScope.isBlank()) ? DataGroupScope.ALL.name() : rawScope,
                 rs.getBoolean("is_reusable"),
                 rs.getString("target_firm_id"),
-                rs.getBoolean("allows_direct_issuance"),
-                rs.getBoolean("placing_dealer_restricted"),
                 rs.getString("status"),
                 rs.getBoolean("is_active"),
                 rs.getString("maker_id"),
@@ -749,28 +816,32 @@ public class DataGroupAdminService {
             int version,
             String parentGroupId,
             String name,
-            String region,
-            String groupType,
+            String dataScope,
             boolean isReusable,
             String targetFirmId,
-            boolean allowsDirectIssuance,
-            boolean placingDealerRestricted,
             String status,
             boolean isActive,
             String makerId,
             String checkerId
     ) {
+        boolean isScopeLocked() {
+            return !"PENDING_APPROVAL".equals(status) || parentGroupId != null;
+        }
     }
 
     private record ValidatedInput(
             String name,
-            String region,
-            String groupType,
+            DataGroupScope dataScope,
             boolean isReusable,
             String targetFirmId,
-            boolean allowsDirectIssuance,
-            boolean placingDealerRestricted,
             List<AdminDtos.DataGroupItemInput> items
+    ) {
+    }
+
+    private record RawGroupItemRow(
+            String id,
+            String staticDataType,
+            String staticDataId
     ) {
     }
 }

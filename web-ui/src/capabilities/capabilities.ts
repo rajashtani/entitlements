@@ -31,8 +31,6 @@ export interface EemsPayload {
 
 export interface MfeContext {
   dataGroups: string[];
-  allowsDirectIssuance: boolean;
-  placingDealerRestricted: boolean;
   elevatedActions: Record<string, string[]>;
 }
 
@@ -49,6 +47,34 @@ export interface CapabilitiesResponse {
   mfe: MfeContext;
   decisions: Record<string, Decision>;
   mappingVersion: string;
+  userDisabled: boolean;
+}
+
+export type StaticDataType = 'PRODUCT' | 'DEALER' | 'ISSUING_AGENCY';
+export type DataGroupScope = 'PRODUCT_ONLY' | 'AGENCY_DEALER_ONLY' | 'ALL';
+
+export interface VisibilityFlagSet {
+  productEnabled: boolean;
+  agencyDealerEnabled: boolean;
+}
+
+export interface RegionalFlagMatrixEntry {
+  internal: VisibilityFlagSet;
+  external: VisibilityFlagSet;
+}
+
+export interface DataGroupVisibilityPolicy {
+  region: string;
+  userType: string;
+  legalEntityCode: string | null;
+  regionSource: string;
+  productEnabled: boolean;
+  agencyDealerEnabled: boolean;
+  visibleStaticDataTypes: StaticDataType[];
+  scopeToggleEnabled: boolean;
+  allowedCreationScopes: DataGroupScope[];
+  defaultCreationScope: DataGroupScope;
+  regionMatrix: Record<string, RegionalFlagMatrixEntry>;
 }
 
 export interface PersonaSummary {

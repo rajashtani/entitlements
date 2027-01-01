@@ -255,7 +255,6 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
         <DataGroupManagementWidget
           api={api}
           mode={policy.tabs.groups}
-          defaultRegion={defaultRegion}
           onDataChanged={policy.tabs.groups === 'edit' ? loadReferenceData : undefined}
           onNotify={policy.tabs.groups === 'edit' ? setBanner : undefined}
         />
@@ -292,12 +291,20 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
                 const isSelf =
                   item.selfApprovalBlocked ||
                   item.makerId.toLowerCase() === loginId.toLowerCase();
-                const approvalStaticType =
-                  item.dataGroupDiff?.proposedVersion.staticDataType ??
-                  item.dataGroupDiff?.proposedVersion.items[0]?.staticDataType ??
-                  item.dataGroupDiff?.activeVersion?.staticDataType ??
-                  item.dataGroupDiff?.activeVersion?.items[0]?.staticDataType ??
-                  null;
+                const approvalStaticTypes =
+                  item.dataGroupDiff?.proposedVersion.staticDataTypes?.length
+                    ? item.dataGroupDiff.proposedVersion.staticDataTypes
+                    : item.dataGroupDiff?.activeVersion?.staticDataTypes?.length
+                      ? item.dataGroupDiff.activeVersion.staticDataTypes
+                      : Array.from(
+                          new Set(
+                            (
+                              item.dataGroupDiff?.proposedVersion.items ??
+                              item.dataGroupDiff?.activeVersion?.items ??
+                              []
+                            ).map((it) => it.staticDataType)
+                          )
+                        );
 
                 return (
                   <div
@@ -315,14 +322,15 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
                             {item.region}
                           </span>
                         )}
-                        {approvalStaticType && (
+                        {approvalStaticTypes.map((st) => (
                           <span
+                            key={st}
                             data-testid="pending-approval-static-type-badge"
                             className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700"
                           >
-                            {approvalStaticType}
+                            {st}
                           </span>
-                        )}
+                        ))}
                         <span className="text-sm font-semibold text-slate-900">{item.title}</span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">

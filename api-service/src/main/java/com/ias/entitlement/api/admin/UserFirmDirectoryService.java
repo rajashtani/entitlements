@@ -35,15 +35,18 @@ public class UserFirmDirectoryService {
 
     private final JdbcClient jdbcClient;
     private final EemsPayloadProvider eemsPayloadProvider;
+    private final RegionEvaluationService regionEvaluationService;
     private final Map<String, AdminDtos.UserDirectoryRecord> directoryByLoginId;
 
     public UserFirmDirectoryService(
             JdbcClient jdbcClient,
             EemsPayloadProvider eemsPayloadProvider,
+            RegionEvaluationService regionEvaluationService,
             ObjectMapper objectMapper
     ) {
         this.jdbcClient = jdbcClient;
         this.eemsPayloadProvider = eemsPayloadProvider;
+        this.regionEvaluationService = regionEvaluationService;
         this.directoryByLoginId = loadDirectory(objectMapper);
     }
 
@@ -132,7 +135,7 @@ public class UserFirmDirectoryService {
         boolean isExtAdmin = "MFE_ADMIN_EXT".equalsIgnoreCase(caller.role());
 
         List<AdminDtos.FirmSummaryDto> matches = jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
+                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
                 FROM firm_settings
                 WHERE is_active = true
                   AND (LOWER(firm_id) LIKE :pattern OR LOWER(firm_name) LIKE :pattern)
@@ -151,7 +154,7 @@ public class UserFirmDirectoryService {
     public List<AdminDtos.FirmSummaryDto> listFirms(IasUserPrincipal caller) {
         boolean isExtAdmin = "MFE_ADMIN_EXT".equalsIgnoreCase(caller.role());
         List<AdminDtos.FirmSummaryDto> all = jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
+                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
                 FROM firm_settings
                 WHERE is_active = true
                 ORDER BY firm_name
@@ -308,11 +311,17 @@ public class UserFirmDirectoryService {
     private AdminDtos.FirmSummaryDto mapFirmRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
         Timestamp ts = rs.getTimestamp("updated_at");
         String firmName = rs.getString("firm_name");
+        String legalEntityCode = rs.getString("legal_entity_code");
+        String derivedRegion = regionEvaluationService.deriveRegionFromLegalEntity(
+                legalEntityCode,
+                rs.getString("region")
+        );
         return new AdminDtos.FirmSummaryDto(
                 rs.getString("firm_id"),
                 firmName,
                 firmName,
-                rs.getString("region"),
+                derivedRegion,
+                legalEntityCode,
                 rs.getString("eems_group"),
                 rs.getBoolean("maker_checker_enabled"),
                 rs.getBoolean("is_active"),

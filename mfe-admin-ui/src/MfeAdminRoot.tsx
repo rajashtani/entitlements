@@ -30,13 +30,13 @@ const ROLE_TITLES: Record<string, { title: string; subtitle: string; sodNote: st
   MFE_ADMIN_BIZ: {
     title: 'Fine Grained Entitlements Administration (Master User)',
     subtitle:
-      'Author versioned Data Groups (EMEA: Issuing Agencies & Dealers; NAM: Products) with 4-eyes Maker/Checker lifecycle, and inspect Firm Settings.',
+      'Author versioned Data Groups (Products, Issuing Agencies & Dealers) as Generic Templates or Client-specific groups with 4-eyes Maker/Checker lifecycle.',
     sodNote: 'SOD-02 Mandatory (Maker != Checker) · SOD-03 Isolated from transactional actions',
   },
   MFE_ADMIN_GIDA: {
     title: 'GIDA Entitlement Administration',
     subtitle:
-      'Manage internal user fine-grained entitlements, EMEA/NAM Data Group assignments, EEMS-bounded firm ceilings, and per-firm Maker/Checker settings, plus inspect Data Groups.',
+      'Assign approved Data Groups to Client firms, manage internal user fine-grained entitlements, EEMS-bounded firm ceilings, and opt-in Client Maker/Checker settings.',
     sodNote: 'SOD-02 Mandatory (Maker != Checker) · SOD-03 Zero business-processing module access',
   },
   MFE_ADMIN_EXT: {

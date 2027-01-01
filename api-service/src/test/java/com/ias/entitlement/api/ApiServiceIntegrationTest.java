@@ -61,9 +61,9 @@ class ApiServiceIntegrationTest {
                         .header("X-App-Name", "IAS"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")))
-                .andExpect(jsonPath("$.mfe.allowsDirectIssuance", is(false)))
+                .andExpect(jsonPath("$.mfe.dataGroups", hasSize(1)))
                 .andExpect(jsonPath("$.decisions['ui:menu:dashboard'].allowed", is(true)))
-                .andExpect(jsonPath("$.decisions['ui:menu:issuance:direct'].allowed", is(false)))
+                .andExpect(jsonPath("$.decisions['ui:menu:issuance:direct'].allowed", is(true)))
                 .andExpect(jsonPath("$.decisions['ui:menu:corporate-actions'].allowed", is(false)))
                 .andExpect(jsonPath("$.decisions['ui:menu:reconciliation'].allowed", is(false)))
                 .andExpect(jsonPath("$.decisions['ui:action:issuance:view'].allowed", is(true)))
@@ -74,7 +74,7 @@ class ApiServiceIntegrationTest {
                         .header("X-User-Location", "EMEA")
                         .header("X-App-Name", "IAS"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.mfe.allowsDirectIssuance", is(true)))
+                .andExpect(jsonPath("$.mfe.dataGroups", hasSize(1)))
                 .andExpect(jsonPath("$.decisions['ui:menu:issuance:direct'].allowed", is(true)))
                 .andExpect(jsonPath("$.decisions['ui:action:issuance:create'].allowed", is(true)))
                 .andExpect(jsonPath("$.decisions['ui:action:trade-settlement:check_l1'].allowed", is(true)))
@@ -87,7 +87,7 @@ class ApiServiceIntegrationTest {
         mockMvc.perform(get("/api/v1/me/capabilities")
                         .header("X-User-LoginId", "dealer_emea"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.mfe.placingDealerRestricted", is(true)))
+                .andExpect(jsonPath("$.mfe.dataGroups", hasSize(1)))
                 .andExpect(jsonPath("$.decisions['ui:feature:manual-trade'].allowed", is(true)))
                 .andExpect(jsonPath("$.decisions['ui:feature:placing-dealer-payment-restricted'].allowed", is(true)));
     }
@@ -95,15 +95,23 @@ class ApiServiceIntegrationTest {
     @Test
     @DisplayName("Spring Security AuthorizationManager returns RFC 9457 ProblemDetail 403 on denied capability")
     void authorizationManagerReturnsRfc9457ProblemDetail() throws Exception {
+        // GIDA is isolated from business-processing modules (SOD-03) -> 403 on direct-issuance
         mockMvc.perform(post("/api/v1/protected/direct-issuance")
-                        .header("X-User-LoginId", "issuer_emea_baseline"))
+                        .header("X-User-LoginId", "mfe_admin_gida"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status", is(403)))
                 .andExpect(jsonPath("$.capability", is("ui:menu:issuance:direct")))
                 .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")))
-                .andExpect(jsonPath("$.missing", notNullValue()))
-                .andExpect(jsonPath("$.reason", containsString("Direct Issuance")));
+                .andExpect(jsonPath("$.missing", notNullValue()));
+
+        // ISSUER is denied Manual Trade (strictly Role: DEALER)
+        mockMvc.perform(post("/api/v1/protected/manual-trade")
+                        .header("X-User-LoginId", "issuer_emea_baseline"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.capability", is("ui:feature:manual-trade")));
 
         // IT_SUPPORT_RO can view MFE_Admin but is denied Admin write action
         mockMvc.perform(post("/api/v1/protected/admin-action")
@@ -113,9 +121,14 @@ class ApiServiceIntegrationTest {
                 .andExpect(jsonPath("$.capability", is("ui:action:admin:admin")))
                 .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")));
 
-        // Elevated issuer succeeds on direct-issuance
+        // Elevated issuer succeeds on direct-issuance; dealer succeeds on manual-trade
         mockMvc.perform(post("/api/v1/protected/direct-issuance")
                         .header("X-User-LoginId", "issuer_emea_elevated"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("ALLOWED")));
+
+        mockMvc.perform(post("/api/v1/protected/manual-trade")
+                        .header("X-User-LoginId", "dealer_emea"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("ALLOWED")));
     }

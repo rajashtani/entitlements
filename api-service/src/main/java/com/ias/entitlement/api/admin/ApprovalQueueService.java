@@ -314,13 +314,13 @@ public class ApprovalQueueService {
 
     private List<AdminDtos.PendingApprovalItemDto> loadPendingDataGroups(IasUserPrincipal caller) {
         List<DataGroupAdminService.DbDataGroupRow> drafts = jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE status = 'PENDING_APPROVAL'
                   AND is_active = true
-                ORDER BY region, group_code, version
+                ORDER BY group_code, version
                 """)
                 .query(dataGroupAdminService::mapGroupRow)
                 .list();
@@ -332,17 +332,20 @@ public class ApprovalQueueService {
             String title = isEdit
                     ? "Data Group Edit: " + draft.name() + " (v" + (draft.version() - 1) + " -> v" + draft.version() + ")"
                     : "New Data Group: " + draft.name() + " (v1)";
+            String scopeLabel = draft.isReusable()
+                    ? "Generic Template"
+                    : "Firm: " + draft.targetFirmId();
             String summary = isEdit
                     ? "+" + diff.addedItems().size() + " added, -" + diff.removedItems().size()
                             + " removed, " + diff.unchangedItems().size() + " unchanged"
-                    : diff.proposedVersion().items().size() + " static data items (" + draft.region() + ")";
+                    : diff.proposedVersion().items().size() + " static data items (" + scopeLabel + ")";
 
             result.add(new AdminDtos.PendingApprovalItemDto(
                     draft.id(),
                     TYPE_DATA_GROUP,
                     title,
                     summary,
-                    draft.region(),
+                    null,
                     draft.targetFirmId(),
                     null,
                     "PENDING_APPROVAL",
@@ -362,13 +365,11 @@ public class ApprovalQueueService {
                 draft.id(),
                 draft.version(),
                 draft.name(),
-                draft.region(),
-                draft.groupType(),
-                DataGroupAdminService.resolveStaticDataType(proposedItems, draft.region(), draft.groupType()),
+                draft.dataScope(),
+                draft.isScopeLocked(),
+                DataGroupAdminService.resolveStaticDataTypes(proposedItems),
                 draft.isReusable(),
                 draft.targetFirmId(),
-                draft.allowsDirectIssuance(),
-                draft.placingDealerRestricted(),
                 proposedItems
         );
 
@@ -382,13 +383,11 @@ public class ApprovalQueueService {
                 active.id(),
                 active.version(),
                 active.name(),
-                active.region(),
-                active.groupType(),
-                DataGroupAdminService.resolveStaticDataType(activeItems, active.region(), active.groupType()),
+                active.dataScope(),
+                active.isScopeLocked(),
+                DataGroupAdminService.resolveStaticDataTypes(activeItems),
                 active.isReusable(),
                 active.targetFirmId(),
-                active.allowsDirectIssuance(),
-                active.placingDealerRestricted(),
                 activeItems
         );
 
@@ -464,7 +463,7 @@ public class ApprovalQueueService {
     ) {
         List<AdminDtos.DataGroupAssignmentDto> pending = jdbcClient.sql("""
                 SELECT a.id, a.target_type, a.user_id, a.external_firm, a.data_group_id,
-                       g.name AS data_group_name, g.region, a.subset_item_ids_json,
+                       g.name AS data_group_name, a.subset_item_ids_json, a.assigned_by_role,
                        a.status, a.maker_id, a.checker_id
                 FROM mfe_user_data_group_assignments a
                 JOIN mfe_data_groups g ON g.id = a.data_group_id
@@ -478,8 +477,8 @@ public class ApprovalQueueService {
                         rs.getString("external_firm"),
                         rs.getString("data_group_id"),
                         rs.getString("data_group_name"),
-                        rs.getString("region"),
                         entitlementService.parseSubsetJson(rs.getString("subset_item_ids_json")),
+                        rs.getString("assigned_by_role"),
                         rs.getString("status"),
                         rs.getString("maker_id"),
                         rs.getString("checker_id")
@@ -488,8 +487,8 @@ public class ApprovalQueueService {
 
         List<AdminDtos.PendingApprovalItemDto> result = new ArrayList<>();
         for (AdminDtos.DataGroupAssignmentDto asn : pending) {
-            boolean isSubset = !asn.subsetItemIds().isEmpty();
-            if (extSubsetOnly != isSubset) {
+            boolean isExtClientAssignment = "MFE_ADMIN_EXT".equalsIgnoreCase(asn.assignedByRole());
+            if (extSubsetOnly != isExtClientAssignment) {
                 continue;
             }
             if (firmFilter != null && !firmFilter.equalsIgnoreCase(asn.externalFirm())) {
@@ -498,19 +497,19 @@ public class ApprovalQueueService {
             String targetLabel = "FIRM".equalsIgnoreCase(asn.targetType())
                     ? "Firm " + asn.externalFirm()
                     : "User " + asn.userId();
-            String title = isSubset
-                    ? "Data Group Subset: " + asn.dataGroupName() + " -> " + targetLabel
+            String title = isExtClientAssignment
+                    ? "Data Group Access: " + asn.dataGroupName() + " -> " + targetLabel
                     : "Data Group Assignment: " + asn.dataGroupName() + " -> " + targetLabel;
-            String summary = isSubset
-                    ? asn.subsetItemIds().size() + " subset items selected"
-                    : "Full Data Group (" + asn.region() + ")";
+            String summary = isExtClientAssignment
+                    ? asn.subsetItemIds().size() + " items selected"
+                    : "Full Data Group";
 
             result.add(new AdminDtos.PendingApprovalItemDto(
                     asn.id(),
                     TYPE_ASSIGNMENT,
                     title,
                     summary,
-                    asn.region(),
+                    null,
                     asn.externalFirm(),
                     asn.userId(),
                     "PENDING_APPROVAL",
@@ -649,8 +648,8 @@ public class ApprovalQueueService {
                 : (trimmed.startsWith("ASN:") ? trimmed.substring("ASN:".length()) : trimmed);
 
         Optional<DataGroupAdminService.DbDataGroupRow> dgOpt = jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE id = :id AND status = 'PENDING_APPROVAL' AND is_active = true
@@ -665,7 +664,7 @@ public class ApprovalQueueService {
         }
 
         Optional<AssignmentMeta> asnOpt = jdbcClient.sql("""
-                SELECT id, external_firm, subset_item_ids_json, maker_id
+                SELECT id, external_firm, assigned_by_role, maker_id
                 FROM mfe_user_data_group_assignments
                 WHERE id = :id AND status = 'PENDING_APPROVAL'
                 """)
@@ -673,7 +672,7 @@ public class ApprovalQueueService {
                 .query((rs, rowNum) -> new AssignmentMeta(
                         rs.getString("id"),
                         rs.getString("external_firm"),
-                        rs.getString("subset_item_ids_json") != null && !rs.getString("subset_item_ids_json").isBlank(),
+                        "MFE_ADMIN_EXT".equalsIgnoreCase(rs.getString("assigned_by_role")),
                         rs.getString("maker_id")
                 ))
                 .optional();
@@ -804,8 +803,8 @@ public class ApprovalQueueService {
 
     private DataGroupAdminService.DbDataGroupRow loadDataGroupRowOrThrow(String id) {
         return jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name, region, group_type,
-                       is_reusable, target_firm_id, allows_direct_issuance, placing_dealer_restricted,
+                SELECT id, group_code, version, parent_group_id, name,
+                       data_scope, is_reusable, target_firm_id,
                        status, is_active, maker_id, checker_id
                 FROM mfe_data_groups
                 WHERE id = :id

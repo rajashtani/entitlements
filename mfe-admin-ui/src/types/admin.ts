@@ -1,4 +1,29 @@
 export type StaticDataType = 'PRODUCT' | 'DEALER' | 'ISSUING_AGENCY';
+export type DataGroupScope = 'PRODUCT_ONLY' | 'AGENCY_DEALER_ONLY' | 'ALL';
+
+export interface VisibilityFlagSet {
+  productEnabled: boolean;
+  agencyDealerEnabled: boolean;
+}
+
+export interface RegionalFlagMatrixEntry {
+  internal: VisibilityFlagSet;
+  external: VisibilityFlagSet;
+}
+
+export interface DataGroupVisibilityPolicy {
+  region: string;
+  userType: 'Internal' | 'External' | string;
+  legalEntityCode: string | null;
+  regionSource: string;
+  productEnabled: boolean;
+  agencyDealerEnabled: boolean;
+  visibleStaticDataTypes: StaticDataType[];
+  scopeToggleEnabled: boolean;
+  allowedCreationScopes: DataGroupScope[];
+  defaultCreationScope: DataGroupScope;
+  regionMatrix: Record<string, RegionalFlagMatrixEntry>;
+}
 
 export interface StaticDataItem {
   id: string;
@@ -48,6 +73,7 @@ export interface FirmSummary {
   name: string;
   firmName: string;
   region: string;
+  legalEntityCode?: string | null;
   eemsGroup: string;
   makerCheckerEnabled: boolean;
   active: boolean;
@@ -70,14 +96,9 @@ export interface DataGroupItemInput {
 }
 
 export interface DataGroupUpsertRequest {
-  groupCode?: string;
   name: string;
-  region: string;
-  groupType: string;
-  isReusable: boolean;
   targetFirmId?: string | null;
-  allowsDirectIssuance: boolean;
-  placingDealerRestricted: boolean;
+  dataScope: DataGroupScope;
   items: DataGroupItemInput[];
 }
 
@@ -85,12 +106,11 @@ export interface PendingDraftSummary {
   draftId: string;
   version: number;
   name: string;
-  groupType: string;
-  staticDataType?: StaticDataType | null;
+  dataScope: DataGroupScope;
+  scopeLocked: boolean;
+  staticDataTypes: StaticDataType[];
   isReusable: boolean;
   targetFirmId: string | null;
-  allowsDirectIssuance: boolean;
-  placingDealerRestricted: boolean;
   makerId: string;
   items: DataGroupItem[];
 }
@@ -101,13 +121,11 @@ export interface DataGroup {
   version: number;
   parentGroupId: string | null;
   name: string;
-  region: string;
-  groupType: string;
-  staticDataType?: StaticDataType | null;
+  dataScope: DataGroupScope;
+  scopeLocked: boolean;
+  staticDataTypes: StaticDataType[];
   isReusable: boolean;
   targetFirmId: string | null;
-  allowsDirectIssuance: boolean;
-  placingDealerRestricted: boolean;
   status: 'ACTIVE' | 'PENDING_APPROVAL' | 'SUPERSEDED' | string;
   isActive: boolean;
   makerId: string;
@@ -165,8 +183,8 @@ export interface DataGroupAssignment {
   externalFirm: string | null;
   dataGroupId: string;
   dataGroupName: string;
-  region: string;
   subsetItemIds: string[];
+  assignedByRole?: string;
   status: 'ACTIVE' | 'PENDING_APPROVAL' | string;
   makerId: string;
   checkerId: string | null;
@@ -184,13 +202,11 @@ export interface DataGroupSnapshot {
   id: string;
   version: number;
   name: string;
-  region: string;
-  groupType: string;
-  staticDataType?: StaticDataType | null;
+  dataScope?: DataGroupScope;
+  scopeLocked?: boolean;
+  staticDataTypes: StaticDataType[];
   isReusable: boolean;
   targetFirmId: string | null;
-  allowsDirectIssuance: boolean;
-  placingDealerRestricted: boolean;
   items: DataGroupItem[];
 }
 

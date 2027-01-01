@@ -42,6 +42,7 @@ public class FirmAndUserEntitlementService {
     private final UserFirmDirectoryService directoryService;
     private final EemsPayloadProvider eemsPayloadProvider;
     private final AuditLogService auditLogService;
+    private final RegionEvaluationService regionEvaluationService;
     private final ObjectMapper objectMapper;
 
     public FirmAndUserEntitlementService(
@@ -49,12 +50,14 @@ public class FirmAndUserEntitlementService {
             UserFirmDirectoryService directoryService,
             EemsPayloadProvider eemsPayloadProvider,
             AuditLogService auditLogService,
+            RegionEvaluationService regionEvaluationService,
             ObjectMapper objectMapper
     ) {
         this.jdbcClient = jdbcClient;
         this.directoryService = directoryService;
         this.eemsPayloadProvider = eemsPayloadProvider;
         this.auditLogService = auditLogService;
+        this.regionEvaluationService = regionEvaluationService;
         this.objectMapper = objectMapper;
     }
 
@@ -481,7 +484,7 @@ public class FirmAndUserEntitlementService {
 
         List<AdminDtos.DataGroupAssignmentDto> all = jdbcClient.sql("""
                 SELECT a.id, a.target_type, a.user_id, a.external_firm, a.data_group_id,
-                       g.name AS data_group_name, g.region, a.subset_item_ids_json,
+                       g.name AS data_group_name, a.subset_item_ids_json, a.assigned_by_role,
                        a.status, a.maker_id, a.checker_id
                 FROM mfe_user_data_group_assignments a
                 JOIN mfe_data_groups g ON g.id = a.data_group_id
@@ -495,8 +498,8 @@ public class FirmAndUserEntitlementService {
                         rs.getString("external_firm"),
                         rs.getString("data_group_id"),
                         rs.getString("data_group_name"),
-                        rs.getString("region"),
                         parseSubsetJson(rs.getString("subset_item_ids_json")),
+                        rs.getString("assigned_by_role"),
                         rs.getString("status"),
                         rs.getString("maker_id"),
                         rs.getString("checker_id")
@@ -522,18 +525,25 @@ public class FirmAndUserEntitlementService {
         }
 
         GroupMeta group = jdbcClient.sql("""
-                SELECT id, name, region, status, is_active
+                SELECT id, name, data_scope, is_reusable, target_firm_id, status, is_active
                 FROM mfe_data_groups
                 WHERE id = :id
                 """)
                 .param("id", request.dataGroupId().trim())
-                .query((rs, rowNum) -> new GroupMeta(
-                        rs.getString("id"),
-                        rs.getString("name"),
-                        rs.getString("region"),
-                        rs.getString("status"),
-                        rs.getBoolean("is_active")
-                ))
+                .query((rs, rowNum) -> {
+                    String rawScope = rs.getString("data_scope");
+                    return new GroupMeta(
+                            rs.getString("id"),
+                            rs.getString("name"),
+                            (rawScope == null || rawScope.isBlank())
+                                    ? DataGroupScope.ALL
+                                    : DataGroupScope.fromString(rawScope),
+                            rs.getBoolean("is_reusable"),
+                            rs.getString("target_firm_id"),
+                            rs.getString("status"),
+                            rs.getBoolean("is_active")
+                    );
+                })
                 .optional()
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
@@ -651,12 +661,35 @@ public class FirmAndUserEntitlementService {
         String targetUserId = null;
         String targetFirmId;
 
+        String scopedFirmId = (!group.isReusable()
+                && group.targetFirmId() != null
+                && !group.targetFirmId().isBlank())
+                ? group.targetFirmId().trim()
+                : null;
+
         if ("FIRM".equals(targetType)) {
             if (request.externalFirm() == null || request.externalFirm().isBlank()) {
                 throw AdminProblemException.badRequest("missing-external-firm", "Field 'externalFirm' is required for FIRM assignment");
             }
             AdminDtos.FirmSummaryDto firm = loadFirmOrThrow(request.externalFirm().trim());
             targetFirmId = firm.firmId();
+            if (scopedFirmId != null && !scopedFirmId.equalsIgnoreCase(targetFirmId)) {
+                throw AdminProblemException.badRequest(
+                        "firm-specific-data-group-mismatch",
+                        "Data Group '" + group.id() + "' is scoped specifically to Client firm '"
+                                + scopedFirmId + "' and cannot be assigned to firm '" + targetFirmId + "'"
+                );
+            }
+            AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
+                    regionEvaluationService.evaluatePolicyForFirm(targetFirmId);
+            if (!regionEvaluationService.isScopeCompatibleWithPolicy(group.dataScope(), firmPolicy)) {
+                throw AdminProblemException.badRequest(
+                        "data-group-scope-hidden-for-region",
+                        "Data Group '" + group.id() + "' (scope: " + group.dataScope().name()
+                                + ") cannot be assigned to firm '" + targetFirmId + "' in region '"
+                                + firmPolicy.region() + "' (visible types: " + firmPolicy.visibleStaticDataTypes() + ")"
+                );
+            }
         } else if ("USER".equals(targetType)) {
             if (request.userId() == null || request.userId().isBlank()) {
                 throw AdminProblemException.badRequest("missing-user-id", "Field 'userId' is required for USER assignment");
@@ -665,12 +698,22 @@ public class FirmAndUserEntitlementService {
                     .orElseThrow(() -> AdminProblemException.notFound("user-not-found", "User '" + request.userId() + "' was not found"));
             targetUserId = user.loginId();
             targetFirmId = user.externalFirm();
-
-            // Regional Rule: EMEA -> External only; NAM -> Internal or External
-            if ("EMEA".equalsIgnoreCase(group.region()) && "Internal".equalsIgnoreCase(user.userType())) {
+            if (scopedFirmId != null && (targetFirmId == null || !scopedFirmId.equalsIgnoreCase(targetFirmId))) {
                 throw AdminProblemException.badRequest(
-                        "emea-internal-assignment-not-allowed",
-                        "In EMEA, GIDA assigns Data Groups strictly to External firms or External users (NAM supports both Internal and External)"
+                        "firm-specific-data-group-mismatch",
+                        "Data Group '" + group.id() + "' is scoped specifically to Client firm '"
+                                + scopedFirmId + "' and cannot be assigned to user '" + targetUserId + "'"
+                );
+            }
+            AdminDtos.DataGroupVisibilityPolicyDto userPolicy =
+                    regionEvaluationService.evaluatePolicyForUser(user);
+            if (!regionEvaluationService.isScopeCompatibleWithPolicy(group.dataScope(), userPolicy)) {
+                throw AdminProblemException.badRequest(
+                        "data-group-scope-hidden-for-region",
+                        "Data Group '" + group.id() + "' (scope: " + group.dataScope().name()
+                                + ") cannot be assigned to " + userPolicy.userType() + " user '" + targetUserId
+                                + "' in region '" + userPolicy.region()
+                                + "' (visible types: " + userPolicy.visibleStaticDataTypes() + ")"
                 );
             }
         } else {
@@ -680,9 +723,9 @@ public class FirmAndUserEntitlementService {
         String assignmentId = "ASN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         jdbcClient.sql("""
                 INSERT INTO mfe_user_data_group_assignments
-                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, status, maker_id, checker_id)
+                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, assigned_by_role, status, maker_id, checker_id)
                 VALUES
-                    (:id, :targetType, :userId, :externalFirm, :dataGroupId, NULL, 'PENDING_APPROVAL', :makerId, NULL)
+                    (:id, :targetType, :userId, :externalFirm, :dataGroupId, NULL, 'MFE_ADMIN_GIDA', 'PENDING_APPROVAL', :makerId, NULL)
                 """)
                 .param("id", assignmentId)
                 .param("targetType", targetType)
@@ -702,6 +745,7 @@ public class FirmAndUserEntitlementService {
                         "userId", targetUserId != null ? targetUserId : "",
                         "externalFirm", targetFirmId != null ? targetFirmId : "",
                         "dataGroupId", group.id(),
+                        "assignedByRole", "MFE_ADMIN_GIDA",
                         "status", "PENDING_APPROVAL"
                 )
         );
@@ -713,8 +757,8 @@ public class FirmAndUserEntitlementService {
                 targetFirmId,
                 group.id(),
                 group.name(),
-                group.region(),
                 List.of(),
+                "MFE_ADMIN_GIDA",
                 "PENDING_APPROVAL",
                 caller.loginId(),
                 null
@@ -763,17 +807,28 @@ public class FirmAndUserEntitlementService {
             );
         }
 
-        Set<String> validGroupStaticIds = new LinkedHashSet<>(jdbcClient.sql("""
-                SELECT static_data_id
+        AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
+                regionEvaluationService.evaluatePolicyForFirm(callerFirm);
+
+        Map<String, String> itemTypeByStaticId = new LinkedHashMap<>();
+        jdbcClient.sql("""
+                SELECT static_data_id, static_data_type
                 FROM mfe_data_group_items
                 WHERE data_group_id = :dataGroupId
                 """)
                 .param("dataGroupId", group.id())
-                .query(String.class)
-                .list());
+                .query((rs, rowNum) -> Map.entry(
+                        rs.getString("static_data_id"),
+                        rs.getString("static_data_type")
+                ))
+                .list()
+                .forEach(e -> itemTypeByStaticId.put(e.getKey(), e.getValue()));
 
         List<String> subsetIds = request.subsetItemIds() == null
-                ? new ArrayList<>(validGroupStaticIds)
+                ? itemTypeByStaticId.entrySet().stream()
+                        .filter(e -> regionEvaluationService.isStaticDataTypeVisible(e.getValue(), firmPolicy))
+                        .map(Map.Entry::getKey)
+                        .toList()
                 : request.subsetItemIds().stream().map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
 
         if (subsetIds.isEmpty()) {
@@ -783,10 +838,19 @@ public class FirmAndUserEntitlementService {
             );
         }
         for (String itemId : subsetIds) {
-            if (!validGroupStaticIds.contains(itemId)) {
+            String itemType = itemTypeByStaticId.get(itemId);
+            if (itemType == null) {
                 throw AdminProblemException.badRequest(
                         "invalid-subset-item",
                         "Item '" + itemId + "' is not part of Data Group '" + group.id() + "'"
+                );
+            }
+            if (!regionEvaluationService.isStaticDataTypeVisible(itemType, firmPolicy)) {
+                throw AdminProblemException.badRequest(
+                        "subset-item-hidden-for-region",
+                        "Item '" + itemId + "' of type '" + itemType
+                                + "' is not enabled for firm '" + callerFirm + "' in region '"
+                                + firmPolicy.region() + "'"
                 );
             }
         }
@@ -812,9 +876,9 @@ public class FirmAndUserEntitlementService {
         String assignmentId = "ASN-SUB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         jdbcClient.sql("""
                 INSERT INTO mfe_user_data_group_assignments
-                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, status, maker_id, checker_id)
+                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, assigned_by_role, status, maker_id, checker_id)
                 VALUES
-                    (:id, 'USER', :userId, :firmId, :dataGroupId, :subsetJson, :status, :makerId, :checkerId)
+                    (:id, 'USER', :userId, :firmId, :dataGroupId, :subsetJson, 'MFE_ADMIN_EXT', :status, :makerId, :checkerId)
                 """)
                 .param("id", assignmentId)
                 .param("userId", targetUser.loginId())
@@ -835,6 +899,7 @@ public class FirmAndUserEntitlementService {
                         "userId", targetUser.loginId(),
                         "dataGroupId", group.id(),
                         "subsetItemIds", subsetIds,
+                        "assignedByRole", "MFE_ADMIN_EXT",
                         "status", status
                 )
         );
@@ -846,8 +911,8 @@ public class FirmAndUserEntitlementService {
                 callerFirm,
                 group.id(),
                 group.name(),
-                group.region(),
                 subsetIds,
+                "MFE_ADMIN_EXT",
                 status,
                 caller.loginId(),
                 checkerId
@@ -972,7 +1037,7 @@ public class FirmAndUserEntitlementService {
 
     public AdminDtos.FirmSummaryDto loadFirmOrThrow(String firmId) {
         return jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
+                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
                 FROM firm_settings
                 WHERE firm_id = :firmId
                 """)
@@ -980,11 +1045,17 @@ public class FirmAndUserEntitlementService {
                 .query((rs, rowNum) -> {
                     Timestamp ts = rs.getTimestamp("updated_at");
                     String firmName = rs.getString("firm_name");
+                    String legalEntityCode = rs.getString("legal_entity_code");
+                    String derivedRegion = regionEvaluationService.deriveRegionFromLegalEntity(
+                            legalEntityCode,
+                            rs.getString("region")
+                    );
                     return new AdminDtos.FirmSummaryDto(
                             rs.getString("firm_id"),
                             firmName,
                             firmName,
-                            rs.getString("region"),
+                            derivedRegion,
+                            legalEntityCode,
                             rs.getString("eems_group"),
                             rs.getBoolean("maker_checker_enabled"),
                             rs.getBoolean("is_active"),
@@ -1090,7 +1161,9 @@ public class FirmAndUserEntitlementService {
     private record GroupMeta(
             String id,
             String name,
-            String region,
+            DataGroupScope dataScope,
+            boolean isReusable,
+            String targetFirmId,
             String status,
             boolean isActive
     ) {

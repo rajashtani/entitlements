@@ -1,7 +1,14 @@
 import React from 'react';
 import { useCapabilities } from '../capabilities/CapabilityContext';
 
-const CLIENT_FIRMS = ['', 'Global_Issuer_PLC', 'Apex_Dealer_Bank', 'Nordic_Income_Fund'];
+const CLIENT_FIRMS = [
+  '',
+  'Global_Issuer_PLC',
+  'Apex_Dealer_Bank',
+  'Nordic_Income_Fund',
+  'Liberty_Capital_Corp',
+  'Euro_Counsel_LLP',
+];
 
 export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const {
@@ -18,6 +25,11 @@ export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   const functionalUnit = headers.FunctionalUnit ? String(headers.FunctionalUnit) : null;
   const externalFirm = headers.ExternalFirm ? String(headers.ExternalFirm) : null;
   const role = headers.Role ? String(headers.Role) : null;
+  const region = headers.Region
+    ? String(headers.Region)
+    : data?.profile.location
+      ? String(data.profile.location)
+      : null;
   const isOperations = functionalUnit?.toUpperCase() === 'OPERATIONS';
 
   return (
@@ -46,6 +58,7 @@ export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
             {functionalUnit && <Badge label="FunctionalUnit" value={functionalUnit} />}
             {externalFirm && <Badge label="ExternalFirm" value={externalFirm} />}
             {role && <Badge label="Role" value={role} />}
+            {region && <Badge label="Region" value={region} />}
           </div>
         </div>
       </div>

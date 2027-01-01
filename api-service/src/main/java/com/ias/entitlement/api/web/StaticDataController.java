@@ -29,9 +29,10 @@ public class StaticDataController {
     @GetMapping("/static-data/{type}")
     public List<AdminDtos.StaticDataItemDto> getStaticData(
             @PathVariable String type,
-            @RequestParam(required = false) String region
+            @RequestParam(required = false) String region,
+            @RequestParam(name = "q", required = false) String query
     ) {
-        return staticDataProvider.getItems(type, region);
+        return staticDataProvider.getItems(type, region, query);
     }
 
     @GetMapping("/entitlement-definitions")

@@ -7,3 +7,7 @@ databaseChangeLog:
       file: db/changelog/003-phase1-1-schema.yaml
   - include:
       file: db/changelog/004-phase1-1-seed-data.yaml
+  - include:
+      file: db/changelog/005-simplify-data-groups.yaml
+  - include:
+      file: db/changelog/006-regional-data-group-scope.yaml

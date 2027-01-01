@@ -6,13 +6,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Fine-grained MFE policy context resolved outside EEMS (Data Groups, feature flags,
- * Placing Dealer restrictions, and MFE-elevated external workflow actions).
+ * Fine-grained MFE policy context resolved outside EEMS (assigned Data Groups and
+ * MFE-elevated workflow actions).
  */
 public record MfeContext(
         List<String> dataGroups,
-        boolean allowsDirectIssuance,
-        boolean placingDealerRestricted,
         Map<String, List<String>> elevatedActions
 ) {
     public MfeContext {
@@ -31,6 +29,6 @@ public record MfeContext(
     }
 
     public static MfeContext empty() {
-        return new MfeContext(List.of(), false, false, Map.of());
+        return new MfeContext(List.of(), Map.of());
     }
 }

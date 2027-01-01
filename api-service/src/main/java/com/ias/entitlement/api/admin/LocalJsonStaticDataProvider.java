@@ -1,5 +1,6 @@
 package com.ias.entitlement.api.admin;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
@@ -7,6 +8,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,9 +16,11 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Loads static data fixtures from {@code classpath:static-data-mocks/} in uniform envelope format.
+ * Default local/test {@link StaticDataProvider} backed by JSON fixtures in {@code classpath:static-data-mocks/}.
+ * Automatically yields to any custom {@link StaticDataProvider} bean (e.g., a Reference Data REST client).
  */
 @Component
+@Profile({"local", "test"})
 public class LocalJsonStaticDataProvider implements StaticDataProvider {
 
     private static final Map<String, String> TYPE_TO_RESOURCE = Map.of(
@@ -26,67 +30,73 @@ public class LocalJsonStaticDataProvider implements StaticDataProvider {
     );
 
     private final Map<String, List<AdminDtos.StaticDataItemDto>> itemsByType;
-    private final Map<String, AdminDtos.StaticDataItemDto> itemsById;
+    private final Map<String, Map<String, AdminDtos.StaticDataItemDto>> itemsByTypeAndId;
 
     public LocalJsonStaticDataProvider(ObjectMapper objectMapper) {
         Map<String, List<AdminDtos.StaticDataItemDto>> byType = new LinkedHashMap<>();
-        Map<String, AdminDtos.StaticDataItemDto> byId = new LinkedHashMap<>();
+        Map<String, Map<String, AdminDtos.StaticDataItemDto>> byTypeAndId = new LinkedHashMap<>();
 
         for (Map.Entry<String, String> entry : TYPE_TO_RESOURCE.entrySet()) {
             List<AdminDtos.StaticDataItemDto> loaded = loadFixture(objectMapper, entry.getValue());
             byType.put(entry.getKey(), List.copyOf(loaded));
+            Map<String, AdminDtos.StaticDataItemDto> perTypeIndex = new LinkedHashMap<>();
             for (AdminDtos.StaticDataItemDto item : loaded) {
-                byId.put(item.id(), item);
+                perTypeIndex.put(item.id(), item);
             }
+            byTypeAndId.put(entry.getKey(), Map.copyOf(perTypeIndex));
         }
 
         this.itemsByType = Map.copyOf(byType);
-        this.itemsById = Map.copyOf(byId);
+        this.itemsByTypeAndId = Map.copyOf(byTypeAndId);
     }
 
     @Override
-    public List<AdminDtos.StaticDataItemDto> getItems(String type, String region) {
-        String normalizedType = normalizeAndValidateType(type);
+    public List<AdminDtos.StaticDataItemDto> getItems(String type, String region, String query) {
+        String normalizedType = StaticDataProvider.normalizeAndValidateType(type);
         List<AdminDtos.StaticDataItemDto> list = itemsByType.getOrDefault(normalizedType, List.of());
-        if (region == null || region.isBlank()) {
-            return list.stream().filter(AdminDtos.StaticDataItemDto::active).toList();
-        }
-        String targetRegion = region.trim();
+        String targetRegion = (region == null || region.isBlank()) ? null : region.trim();
+        String qLower = (query == null || query.isBlank()) ? null : query.trim().toLowerCase(Locale.ROOT);
+
         return list.stream()
                 .filter(AdminDtos.StaticDataItemDto::active)
-                .filter(item -> targetRegion.equalsIgnoreCase(item.region()))
+                .filter(item -> targetRegion == null || targetRegion.equalsIgnoreCase(item.region()))
+                .filter(item -> qLower == null || matchesQuery(item, qLower))
                 .toList();
     }
 
     @Override
     public Optional<AdminDtos.StaticDataItemDto> findById(String type, String id) {
-        String normalizedType = normalizeAndValidateType(type);
-        return itemsByType.getOrDefault(normalizedType, List.of()).stream()
-                .filter(item -> item.id().equals(id))
-                .findFirst();
+        String normalizedType = StaticDataProvider.normalizeAndValidateType(type);
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(itemsByTypeAndId.getOrDefault(normalizedType, Map.of()).get(id));
     }
 
     @Override
-    public Map<String, AdminDtos.StaticDataItemDto> indexAllById() {
-        return itemsById;
+    public Map<String, AdminDtos.StaticDataItemDto> findByIds(String type, Collection<String> ids) {
+        String normalizedType = StaticDataProvider.normalizeAndValidateType(type);
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, AdminDtos.StaticDataItemDto> perType = itemsByTypeAndId.getOrDefault(normalizedType, Map.of());
+        Map<String, AdminDtos.StaticDataItemDto> resolved = new LinkedHashMap<>();
+        for (String id : ids) {
+            if (id != null && perType.containsKey(id)) {
+                resolved.put(id, perType.get(id));
+            }
+        }
+        return resolved;
     }
 
-    public static String normalizeAndValidateType(String type) {
-        if (type == null || type.isBlank()) {
-            throw AdminProblemException.badRequest(
-                    "invalid-static-data-type",
-                    "Static data type is required. Allowed values: PRODUCT, DEALER, ISSUING_AGENCY"
-            );
-        }
-        String upper = type.trim().toUpperCase(Locale.ROOT);
-        if (!ALLOWED_TYPES.contains(upper)) {
-            throw AdminProblemException.badRequest(
-                    "invalid-static-data-type",
-                    "Unsupported static data type '" + type + "'. Allowed values: PRODUCT, DEALER, ISSUING_AGENCY",
-                    Map.of("allowedTypes", List.of("PRODUCT", "DEALER", "ISSUING_AGENCY"))
-            );
-        }
-        return upper;
+    private static boolean matchesQuery(AdminDtos.StaticDataItemDto item, String qLower) {
+        return containsIgnoreCase(item.id(), qLower)
+                || containsIgnoreCase(item.code(), qLower)
+                || containsIgnoreCase(item.name(), qLower);
+    }
+
+    private static boolean containsIgnoreCase(String value, String needleLower) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(needleLower);
     }
 
     private static List<AdminDtos.StaticDataItemDto> loadFixture(ObjectMapper objectMapper, String resourcePath) {

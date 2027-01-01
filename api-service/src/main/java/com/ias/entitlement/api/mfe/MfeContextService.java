@@ -11,9 +11,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Resolves fine-grained MFE policy context (ACTIVE Data Groups, Direct Issuance flags,
- * Placing Dealer restrictions, unified {@code user_entitlements}, and fail-closed user disablement)
- * from the database.
+ * Resolves fine-grained MFE policy context (ACTIVE assigned Data Groups,
+ * unified {@code user_entitlements}, and fail-closed user disablement) from the database.
  */
 @Service
 public class MfeContextService {
@@ -47,8 +46,8 @@ public class MfeContextService {
             return MfeContext.empty();
         }
 
-        List<DataGroupRow> activeGroups = jdbcClient.sql("""
-                SELECT g.id, g.allows_direct_issuance, g.placing_dealer_restricted
+        List<String> dataGroupIds = jdbcClient.sql("""
+                SELECT DISTINCT g.id
                 FROM mfe_user_data_group_assignments a
                 JOIN mfe_data_groups g ON g.id = a.data_group_id
                 WHERE a.target_type = 'USER'
@@ -59,16 +58,8 @@ public class MfeContextService {
                 ORDER BY g.id
                 """)
                 .param("userId", loginId)
-                .query((rs, rowNum) -> new DataGroupRow(
-                        rs.getString("id"),
-                        rs.getBoolean("allows_direct_issuance"),
-                        rs.getBoolean("placing_dealer_restricted")
-                ))
+                .query(String.class)
                 .list();
-
-        List<String> dataGroupIds = activeGroups.stream().map(DataGroupRow::id).distinct().toList();
-        boolean allowsDirectIssuance = activeGroups.stream().anyMatch(DataGroupRow::allowsDirectIssuance);
-        boolean placingDealerRestricted = activeGroups.stream().anyMatch(DataGroupRow::placingDealerRestricted);
 
         List<EntitlementRow> entitlements = jdbcClient.sql("""
                 SELECT w.code AS module_code, ed.code AS capability_code
@@ -96,7 +87,7 @@ public class MfeContextService {
             }
         }
 
-        return new MfeContext(dataGroupIds, allowsDirectIssuance, placingDealerRestricted, elevatedActions);
+        return new MfeContext(dataGroupIds, elevatedActions);
     }
 
     public static String capabilityCodeToEemsAction(String capabilityCode) {
@@ -120,9 +111,6 @@ public class MfeContextService {
             case "admin" -> "Admin";
             default -> null;
         };
-    }
-
-    private record DataGroupRow(String id, boolean allowsDirectIssuance, boolean placingDealerRestricted) {
     }
 
     private record EntitlementRow(String moduleCode, String capabilityCode) {

@@ -13,6 +13,44 @@ policy:
   jar:
     path: ${POLICY_JAR_PATH:../entitlement-mappings-kotlin/build/libs/entitlement-mappings.jar}
 
+ias:
+  data-group:
+    feature-flags:
+      scope-toggle-enabled: true
+      allowed-creation-scopes:
+        - PRODUCT_ONLY
+        - AGENCY_DEALER_ONLY
+        - ALL
+      regions:
+        NAM:
+          internal:
+            product-enabled: true
+            agency-dealer-enabled: false
+          external:
+            product-enabled: true
+            agency-dealer-enabled: false
+        EMEA:
+          internal:
+            product-enabled: false
+            agency-dealer-enabled: true
+          external:
+            product-enabled: false
+            agency-dealer-enabled: true
+        APAC:
+          internal:
+            product-enabled: false
+            agency-dealer-enabled: true
+          external:
+            product-enabled: false
+            agency-dealer-enabled: true
+        LATAM:
+          internal:
+            product-enabled: false
+            agency-dealer-enabled: true
+          external:
+            product-enabled: false
+            agency-dealer-enabled: true
+
 ---
 spring:
   config:
