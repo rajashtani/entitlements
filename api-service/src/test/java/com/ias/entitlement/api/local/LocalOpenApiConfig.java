@@ -48,20 +48,11 @@ public class LocalOpenApiConfig {
                             .name(LocalHeaderAuthFilter.HEADER_APP_NAME)
                             .description("Application name header (defaults to IAS)")
             );
-            components.addSecuritySchemes(
-                    LocalHeaderAuthFilter.HEADER_ON_BEHALF_OF_FIRM,
-                    new SecurityScheme()
-                            .type(SecurityScheme.Type.APIKEY)
-                            .in(SecurityScheme.In.HEADER)
-                            .name(LocalHeaderAuthFilter.HEADER_ON_BEHALF_OF_FIRM)
-                            .description("Optional on-behalf-of firm identifier")
-            );
 
             openApi.addSecurityItem(new SecurityRequirement()
                     .addList(LocalHeaderAuthFilter.HEADER_LOGIN_ID)
                     .addList(LocalHeaderAuthFilter.HEADER_LOCATION)
-                    .addList(LocalHeaderAuthFilter.HEADER_APP_NAME)
-                    .addList(LocalHeaderAuthFilter.HEADER_ON_BEHALF_OF_FIRM));
+                    .addList(LocalHeaderAuthFilter.HEADER_APP_NAME));
         };
     }
 }

@@ -22,7 +22,7 @@ import java.util.Set;
  * <ul>
  *   <li>Enforces {@code Maker_ID != Checker_ID} on {@code Check_L1}, {@code Check_L2}, {@code Attest}, and MFE Admin approvals.</li>
  *   <li>Explicitly allows human {@code Check_L1} affirmation when {@code maker_id == "SYSTEM_EPIM"}.</li>
- *   <li>Logs {@code actor_id} and {@code on_behalf_of_firm} to {@code entitlement_audit_log}.</li>
+ *   <li>Logs {@code actor_id} and evaluation details to {@code entitlement_audit_log}.</li>
  * </ul>
  */
 @Service
@@ -50,7 +50,6 @@ public class FourEyesService {
 
     public FourEyesEvaluationResult evaluate(IasUserPrincipal principal, FourEyesRequest request) {
         String actorId = principal.profile().loginId();
-        String onBehalfOfFirm = principal.profile().onBehalfOfFirm();
         String normalizedAction = request.action().trim();
         String upperAction = normalizedAction.toUpperCase(Locale.ROOT);
         String capabilityKey = resolveCapabilityKey(request.module(), upperAction);
@@ -63,10 +62,9 @@ public class FourEyesService {
                     List.of("user:not_disabled"),
                     "USER_DISABLED_BY_FIRM_ADMIN",
                     request.makerId(),
-                    actorId,
-                    onBehalfOfFirm
+                    actorId
             );
-            writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), disabledResult);
+            writeAuditLog(actorId, normalizedAction, request.module(), request.recordId(), disabledResult);
             return disabledResult;
         }
 
@@ -90,10 +88,9 @@ public class FourEyesService {
                     capabilityDecision.missing(),
                     capabilityDecision.reason(),
                     makerId,
-                    actorId,
-                    onBehalfOfFirm
+                    actorId
             );
-            writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
+            writeAuditLog(actorId, normalizedAction, request.module(), request.recordId(), result);
             return result;
         }
 
@@ -113,10 +110,9 @@ public class FourEyesService {
                         List.of("sod:maker_id_not_equal_checker_id"),
                         reason,
                         makerId,
-                        actorId,
-                        onBehalfOfFirm
+                        actorId
                 );
-                writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
+                writeAuditLog(actorId, normalizedAction, request.module(), request.recordId(), result);
                 return result;
             }
 
@@ -130,10 +126,9 @@ public class FourEyesService {
                         List.of("sod:checker_l2_independent_from_checker_l1"),
                         reason,
                         makerId,
-                        actorId,
-                        onBehalfOfFirm
+                        actorId
                 );
-                writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
+                writeAuditLog(actorId, normalizedAction, request.module(), request.recordId(), result);
                 return result;
             }
         }
@@ -149,16 +144,14 @@ public class FourEyesService {
                 List.of(),
                 reason,
                 makerId,
-                actorId,
-                onBehalfOfFirm
+                actorId
         );
-        writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
+        writeAuditLog(actorId, normalizedAction, request.module(), request.recordId(), result);
         return result;
     }
 
     private void writeAuditLog(
             String actorId,
-            String onBehalfOfFirm,
             String action,
             String module,
             String recordId,
@@ -171,7 +164,7 @@ public class FourEyesService {
         details.put("makerId", result.makerId());
         details.put("reason", result.reason());
 
-        auditLogService.logAction(actorId, onBehalfOfFirm, module, action, recordId, details);
+        auditLogService.logAction(actorId, module, action, recordId, details);
     }
 
     private static String resolveCapabilityKey(String module, String upperAction) {
@@ -198,8 +191,7 @@ public class FourEyesService {
             List<String> missing,
             String reason,
             String makerId,
-            String actorId,
-            String onBehalfOfFirm
+            String actorId
     ) {
     }
 }

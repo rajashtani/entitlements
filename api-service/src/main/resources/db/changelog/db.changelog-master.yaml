@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/005-simplify-data-groups.yaml
   - include:
       file: db/changelog/006-regional-data-group-scope.yaml
+  - include:
+      file: db/changelog/007-drop-on-behalf-of-firm.yaml

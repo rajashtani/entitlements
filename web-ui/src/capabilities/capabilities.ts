@@ -21,7 +21,6 @@ export interface UserProfile {
   loginId: string;
   location: string;
   applicationId: string;
-  onBehalfOfFirm: string | null;
 }
 
 export interface EemsPayload {

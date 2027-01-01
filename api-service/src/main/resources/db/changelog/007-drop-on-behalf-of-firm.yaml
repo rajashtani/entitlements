@@ -1,0 +1,8 @@
+databaseChangeLog:
+  - changeSet:
+      id: 026-drop-audit-log-on-behalf-of-firm
+      author: ias-platform
+      changes:
+        - dropColumn:
+            tableName: entitlement_audit_log
+            columnName: on_behalf_of_firm

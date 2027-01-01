@@ -23,7 +23,7 @@ import java.util.List;
 
 /**
  * Local/test header-based authentication filter.
- * Accepts {@code X-User-LoginId}, {@code X-User-Location}, {@code X-App-Name}, and {@code X-On-Behalf-Of-Firm}.
+ * Accepts {@code X-User-LoginId}, {@code X-User-Location}, and {@code X-App-Name}.
  * Lives exclusively in {@code src/test} and is never packaged in the production JAR.
  */
 @Component
@@ -33,7 +33,6 @@ public class LocalHeaderAuthFilter extends OncePerRequestFilter implements IasAu
     public static final String HEADER_LOGIN_ID = "X-User-LoginId";
     public static final String HEADER_LOCATION = "X-User-Location";
     public static final String HEADER_APP_NAME = "X-App-Name";
-    public static final String HEADER_ON_BEHALF_OF_FIRM = "X-On-Behalf-Of-Firm";
 
     private final EemsPayloadProvider eemsPayloadProvider;
     private final MfeContextService mfeContextService;
@@ -53,9 +52,8 @@ public class LocalHeaderAuthFilter extends OncePerRequestFilter implements IasAu
         if (loginId != null && !loginId.isBlank() && SecurityContextHolder.getContext().getAuthentication() == null) {
             String location = headerOrDefault(request, HEADER_LOCATION, "EMEA");
             String appName = headerOrDefault(request, HEADER_APP_NAME, "IAS");
-            String onBehalfOfFirm = request.getHeader(HEADER_ON_BEHALF_OF_FIRM);
 
-            UserProfile profile = new UserProfile(loginId.trim(), location, appName, onBehalfOfFirm);
+            UserProfile profile = new UserProfile(loginId.trim(), location, appName);
             EemsPayload eems = eemsPayloadProvider.fetch(appName, profile.loginId());
             boolean disabled = mfeContextService.isUserDisabled(profile.loginId());
             MfeContext mfe = disabled ? MfeContext.empty() : mfeContextService.loadForUser(profile.loginId());

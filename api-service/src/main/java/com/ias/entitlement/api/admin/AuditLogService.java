@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,16 +29,17 @@ public class AuditLogService {
             String targetFirm,
             Map<String, Object> details
     ) {
-        String onBehalfOfFirm = targetFirm != null
-                ? targetFirm
-                : (actor.externalFirm() != null ? actor.externalFirm() : actor.profile().onBehalfOfFirm());
+        Map<String, Object> enrichedDetails = details == null ? new LinkedHashMap<>() : new LinkedHashMap<>(details);
+        String resolvedFirm = targetFirm != null ? targetFirm : actor.externalFirm();
+        if (resolvedFirm != null && !resolvedFirm.isBlank()) {
+            enrichedDetails.putIfAbsent("targetFirm", resolvedFirm);
+        }
 
-        logAction(actor.loginId(), onBehalfOfFirm, MODULE_MFE_ADMIN, action, recordId, details);
+        logAction(actor.loginId(), MODULE_MFE_ADMIN, action, recordId, enrichedDetails);
     }
 
     public void logAction(
             String actorId,
-            String onBehalfOfFirm,
             String module,
             String action,
             String recordId,
@@ -46,7 +48,6 @@ public class AuditLogService {
         auditLogRepository.saveAndFlush(new AuditLogEntity(
                 UUID.randomUUID().toString(),
                 actorId,
-                onBehalfOfFirm,
                 action,
                 module,
                 recordId,

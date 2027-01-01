@@ -5,11 +5,9 @@ interface CapabilityContextValue {
   data: CapabilitiesResponse | null;
   personas: PersonaSummary[];
   activeLoginId: string;
-  onBehalfOfFirm: string;
   loading: boolean;
   error: string | null;
   setActiveLoginId: (loginId: string) => void;
-  setOnBehalfOfFirm: (firm: string) => void;
   refresh: () => Promise<void>;
   isAllowed: (capability: string) => boolean;
   getDecision: (capability: string) => Decision | undefined;
@@ -35,7 +33,6 @@ function inferDefaultLocation(loginId: string): string {
 export const CapabilityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [personas, setPersonas] = useState<PersonaSummary[]>([]);
   const [activeLoginId, setActiveLoginIdState] = useState<string>('issuer_emea_baseline');
-  const [onBehalfOfFirm, setOnBehalfOfFirm] = useState<string>('');
   const [data, setData] = useState<CapabilitiesResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,16 +43,12 @@ export const CapabilityProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       : inferDefaultLocation(activeLoginId);
 
   const buildAuthHeaders = useCallback((): Record<string, string> => {
-    const headers: Record<string, string> = {
+    return {
       'X-User-LoginId': activeLoginId,
       'X-User-Location': resolvedLocation,
       'X-App-Name': 'IAS',
     };
-    if (onBehalfOfFirm.trim()) {
-      headers['X-On-Behalf-Of-Firm'] = onBehalfOfFirm.trim();
-    }
-    return headers;
-  }, [activeLoginId, onBehalfOfFirm, resolvedLocation]);
+  }, [activeLoginId, resolvedLocation]);
 
   useEffect(() => {
     fetch('/api/v1/dev/personas')
@@ -89,7 +82,6 @@ export const CapabilityProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const setActiveLoginId = useCallback((loginId: string) => {
     setActiveLoginIdState(loginId);
-    setOnBehalfOfFirm('');
   }, []);
 
   const isAllowed = useCallback(
@@ -108,11 +100,9 @@ export const CapabilityProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         data,
         personas,
         activeLoginId,
-        onBehalfOfFirm,
         loading,
         error,
         setActiveLoginId,
-        setOnBehalfOfFirm,
         refresh,
         isAllowed,
         getDecision,

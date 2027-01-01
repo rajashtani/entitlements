@@ -1,23 +1,12 @@
 import React from 'react';
 import { useCapabilities } from '../capabilities/CapabilityContext';
 
-const CLIENT_FIRMS = [
-  '',
-  'Global_Issuer_PLC',
-  'Apex_Dealer_Bank',
-  'Nordic_Income_Fund',
-  'Liberty_Capital_Corp',
-  'Euro_Counsel_LLP',
-];
-
 export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const {
     data,
     personas,
     activeLoginId,
-    onBehalfOfFirm,
     setActiveLoginId,
-    setOnBehalfOfFirm,
   } = useCapabilities();
 
   const headers = data?.eems.headers ?? {};
@@ -30,7 +19,6 @@ export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     : data?.profile.location
       ? String(data.profile.location)
       : null;
-  const isOperations = functionalUnit?.toUpperCase() === 'OPERATIONS';
 
   return (
     <header
@@ -64,26 +52,6 @@ export const TopBar: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        {isOperations && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-1">
-            <label htmlFor="on-behalf-select" className="text-xs font-medium text-amber-200">
-              On_Behalf_Of_Firm:
-            </label>
-            <select
-              id="on-behalf-select"
-              value={onBehalfOfFirm}
-              onChange={(e) => setOnBehalfOfFirm(e.target.value)}
-              className="rounded bg-slate-900 px-2 py-1 text-xs text-white ring-1 ring-slate-600 focus:outline-none focus:ring-sky-400"
-            >
-              {CLIENT_FIRMS.map((firm) => (
-                <option key={firm || 'none'} value={firm}>
-                  {firm || '(None — Direct OPS)'}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
         <div className="flex items-center gap-2">
           <label htmlFor="persona-switcher" className="text-xs font-medium text-slate-300">
             Dev Persona:

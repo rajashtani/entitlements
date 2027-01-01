@@ -19,7 +19,7 @@ flowchart LR
     API -->|Compile-time API| CONTRACT["entitlement-contract (Pure Java 25 records & SPI)"]
     API -->|Runtime URLClassLoader + SHA-256| POLICY["entitlement-mappings.jar (Kotlin 2.4 DSL)"]
     POLICY -.->|compileOnly| CONTRACT
-    API -->|JDBC / Liquibase| DB[("H2 (local/test) · Oracle (prod)")]
+    API -->|Spring Data JPA / Liquibase| DB[("Oracle (default/prod) · H2 (local/test)")]
 ```
 
 ## Modules
@@ -28,9 +28,11 @@ flowchart LR
 |---|---|---|
 | `entitlement-contract` | Pure Java 25 (`java-library`) | Immutable contract records (`UserProfile`, `EemsPayload`, `MfeContext`, `CapabilityRequest`, `Decision`) and the `EntitlementEvaluator` SPI interface. |
 | `entitlement-mappings-kotlin` | Kotlin 2.4.21 (JVM 25) | Type-safe Kotlin DSL defining IAS menu, feature, and module-action capability rules. Produces the standalone `entitlement-mappings.jar`, its `.sha256` checksum, and a deterministic `capabilities.json` manifest. |
-| `api-service` | Java 25, Spring Boot 4.2.0, Spring Security 7.2.0, JDBC, Liquibase | REST API enforcing capability decisions via `CapabilityAuthorizationManager`, runtime 4-Eyes Separation of Duties (`SOD-01` / `SOD-02`), regional Data Group visibility policy (`RegionEvaluationService`), immutable audit logging, and admin CRUD / approval workflows. Uses local header auth + JSON mocks in `local`/`test` profiles and Oracle + REST EEMS client in `prod`/`openshift`. |
-| `mfe-admin-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, `@module-federation/vite` | Host-mountable & standalone Micro-Frontend exposing `./MfeAdminRoot`. Provides role-routed admin workspaces for `MFE_ADMIN_BIZ`, `MFE_ADMIN_GIDA`, `MFE_ADMIN_EXT`, and `IT_SUPPORT_RO`. |
-| `web-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, `@module-federation/vite` | Demo Host Portal mounting `mfe-admin-ui` over Module Federation. Provides a dev persona switcher, capability-gated sidebar, live RFC 9457 / 4-Eyes / visibility-policy inspector, and `On_Behalf_Of_Firm` switcher for Operations personas. |
+| `api-service` | Java 25, Spring Boot 4.2.0, Spring Security 7.2.0, Spring Data JPA, Bean Validation, Lombok, Liquibase | REST API enforcing capability decisions via `CapabilityAuthorizationManager`, runtime 4-Eyes Separation of Duties (`SOD-01` / `SOD-02`), regional Data Group visibility policy (`RegionEvaluationService`), immutable audit logging, and admin CRUD / approval workflows. Main source is production-clean (Oracle + REST EEMS client); H2, header auth, and JSON mock providers live strictly under `src/test/` for `local` (`bootTestRun`) and `test` profiles. |
+| `mfe-admin-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, TanStack Query v5, `@module-federation/vite` | Host-mountable & standalone Micro-Frontend exposing `./MfeAdminRoot`. Provides role-routed admin workspaces for `MFE_ADMIN_BIZ`, `MFE_ADMIN_GIDA`, `MFE_ADMIN_EXT`, and `IT_SUPPORT_RO`. Standalone dev harness lives under `dev/` and is excluded from production builds. |
+| `web-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, `@module-federation/vite` | Demo Host Portal mounting `mfe-admin-ui` over Module Federation. Provides a dev persona switcher, capability-gated sidebar, and live RFC 9457 / 4-Eyes / visibility-policy inspector. |
+
+Backend modules use Groovy Gradle (`build.gradle` / `settings.gradle`) with a centralized version catalog in `gradle/libs.versions.toml`.
 
 ---
 
@@ -44,7 +46,7 @@ Pure Java 25 library defining the immutable boundary shared between `api-service
   - `Decision evaluate(CapabilityRequest request)`
   - `List<String> registeredCapabilities()`
 - **`CapabilityRequest`** — Pairs target `capability` key with `UserProfile`, `EemsPayload`, and `MfeContext`.
-- **`UserProfile`** — `loginId`, `location`, `applicationId`, and optional `onBehalfOfFirm`.
+- **`UserProfile`** — `loginId`, `location`, and `applicationId`.
 - **`EemsPayload`** — Unmodifiable copies of EEMS `headers` (`Map<String, Object>`) and per-module `entitlements` (`Map<String, List<String>>`).
 - **`MfeContext`** — Fine-grained context resolved outside EEMS: `dataGroups` and `elevatedActions`.
 - **`Decision`** — Immutable result (`allowed`, `missing`, `reason`) with `Decision.allow(...)` and `Decision.deny(...)` factories.
@@ -73,30 +75,37 @@ Standalone policy module compiled with Kotlin 2.4.21 targeting JVM 25. Declares 
 
 ### 3. `api-service`
 
-Pure Java 25 Spring Boot 4.2.0 / Spring Security 7.2.0 service.
+Pure Java 25 Spring Boot 4.2.0 / Spring Security 7.2.0 service backed by Spring Data JPA (Hibernate), Bean Validation (`jakarta.validation`), Lombok, and Liquibase.
 
 #### Policy Loading (`PolicyJarLoader`)
 - Loads `policy.jar.path` via parent-first `URLClassLoader` (sharing `entitlement-contract` types with the host app) and `ServiceLoader<EntitlementEvaluator>`.
 - Verifies `entitlement-mappings.jar.sha256` if present; throws `SecurityException` on mismatch.
 - Stores the active evaluator and classloader in an `AtomicReference`, closing previous classloaders cleanly on `reload()` or shutdown.
 
-#### Security & Authorization (`SecurityConfig`, `CapabilityAuthorizationManager`)
-- Stateless session policy with CORS enabled for `http://localhost:*` and `http://127.0.0.1:*`.
-- Keeps policy rules outside Spring Security: `CapabilityAuthorizationManager` delegates route checks to `EntitlementEvaluator` and returns RFC 9457 `ProblemDetail` (`application/problem+json`) on denial.
+#### Security, Validation & Authorization (`SecurityConfig`, `CapabilityAuthorizationManager`, `IasAuthenticationFilter`)
+- Stateless session policy with configurable CORS (`ias.cors.allowed-origin-patterns`, empty by default in production; `http://localhost:*` and `http://127.0.0.1:*` in `local`/`test`).
+- Keeps policy rules outside Spring Security: `CapabilityAuthorizationManager` delegates route checks to `EntitlementEvaluator` and returns RFC 9457 `ProblemDetail` (`application/problem+json`) on denial. Domain errors (`AdminProblemException` extending `ErrorResponseException`) and Bean Validation (`@Valid`) failures are also rendered natively as RFC 9457 `ProblemDetail`.
+- Pluggable authentication SPI: `SecurityConfig` automatically registers any bean implementing `IasAuthenticationFilter` before `UsernamePasswordAuthenticationFilter`.
 - Admin API routes (`/api/v1/static-data/**`, `/api/v1/entitlement-definitions/**`, `/api/v1/users/**`, `/api/v1/firms/**`, `/api/v1/data-groups/**`, `/api/v1/assignments/**`, `/api/v1/approvals/**`) require:
   - `GET` → `ui:action:admin:view`
   - `POST` / `PUT` / `DELETE` → `ui:action:admin:admin`
-- In `local`/`test` profiles, `LocalHeaderAuthFilter` builds `IasUserPrincipal` from:
+- In `local`/`test` profiles (`ias.local-mocks.enabled=true`), `src/test` supplies `LocalSecurityConfig` (permitting `/api/v1/dev/**` and `/h2-console/**`) and `LocalHeaderAuthFilter`, which builds `IasUserPrincipal` from:
   - `X-User-LoginId` (required to authenticate)
   - `X-User-Location` (default: `EMEA`)
   - `X-App-Name` (default: `IAS`)
-  - `X-On-Behalf-Of-Firm` (optional)
+
+#### Persistence & Integration SPIs
+- **Spring Data JPA & Hibernate:** JPA entities (extending `AbstractPersistableEntity` with Lombok) map to the Liquibase-managed schema with `spring.jpa.open-in-view: false` and `hibernate.ddl-auto: validate`. Repositories use Spring Data JPA projections and Hibernate `@Convert` JSON attribute converters (`MapJsonConverter`, `StringListJsonConverter`).
+- **Production-Clean Provider Separation:** `src/main` contains only production adapters and safe empty defaults, while local JSON mock adapters live strictly in `src/test` (activated when `ias.local-mocks.enabled=true`):
+  - `EemsPayloadProvider` → `RestEemsPayloadProvider` (`src/main`) vs. `LocalMockEemsPayloadProvider` (`src/test`)
+  - `StaticDataProvider` → `EmptyStaticDataProvider` (`src/main`) vs. `LocalJsonStaticDataProvider` (`src/test`)
+  - `UserDirectoryProvider` → `EmptyUserDirectoryProvider` (`src/main`) vs. `LocalJsonUserDirectoryProvider` (`src/test`)
 
 #### Runtime 4-Eyes & Audit (`FourEyesService`)
 - Evaluates `SOD-01` & `SOD-02` on `Check_L1`, `Check_L2`, `Attest`, and `Approve`.
 - Enforces `Maker_ID != Checker_ID`, while explicitly allowing human `Check_L1` affirmation when `maker_id == "SYSTEM_EPIM"`.
 - Enforces `Check_L2` independence from `Check_L1`.
-- Writes every evaluation (allow, deny, or disabled user) to `entitlement_audit_log` with `actor_id`, `on_behalf_of_firm`, `action`, `module`, `record_id`, timestamp, and JSON details.
+- Writes every evaluation (allow, deny, or disabled user) to `entitlement_audit_log` with `actor_id`, `action`, `module`, `record_id`, timestamp, and JSON details.
 
 #### Data Group Scope & Regional Visibility (`RegionEvaluationService`, `DataGroupFeatureFlagProperties`)
 - **Multi-Entity Data Groups:** A Data Group can compose `PRODUCT`, `ISSUING_AGENCY`, and `DEALER` items under a `dataScope` (`PRODUCT_ONLY`, `AGENCY_DEALER_ONLY`, or `ALL`). Scope is editable while a v1 Data Group is `PENDING_APPROVAL` and locked (`scopeLocked = true`) once approved (`ACTIVE` or any `vN+1` draft).
@@ -132,7 +141,7 @@ Pure Java 25 Spring Boot 4.2.0 / Spring Security 7.2.0 service.
 | | `POST` | `/api/v1/approvals/{recordId}/reject` | Reject pending record. |
 | Static Data | `GET` | `/api/v1/static-data/{type}` | Optional `region` and `q` filters (`PRODUCT`, `ISSUING_AGENCY`, `DEALER`). |
 | | `GET` | `/api/v1/entitlement-definitions` | Workflow and entitlement definition catalog. |
-| Dev Helpers | `GET` | `/api/v1/dev/personas` | `local`/`test` profiles only; lists mock EEMS personas from `resources/eems-mocks/`. |
+| Dev Helpers | `GET` | `/api/v1/dev/personas` | `src/test` only (`ias.local-mocks.enabled=true`); lists mock EEMS personas from `src/test/resources/eems-mocks/`. |
 
 #### Database Schema (Liquibase)
 Managed via `db/changelog/db.changelog-master.yaml`:
@@ -142,15 +151,18 @@ Managed via `db/changelog/db.changelog-master.yaml`:
 - `004-admin-entitlements-seed-data.yaml`: Admin & fine-grained entitlements seed data
 - `005-simplify-data-groups.yaml`: Drops `region`, `group_type`, `allows_direct_issuance`, and `placing_dealer_restricted` from `mfe_data_groups`; normalizes `is_reusable` from `target_firm_id`; defaults `firm_settings.maker_checker_enabled` to `false`; adds `assigned_by_role` to `mfe_user_data_group_assignments`; seeds multi-entity and firm-specific Data Groups (`DG_GLOBAL_ISSUER_CUSTOM`)
 - `006-regional-data-group-scope.yaml`: Adds `data_scope` (`PRODUCT_ONLY`, `AGENCY_DEALER_ONLY`, `ALL`) to `mfe_data_groups` and `legal_entity_code` to `firm_settings`; seeds firm legal entities (`LE_GB_LONDON`, `LE_US_NEWYORK`, etc.) and Data Group scopes
+- `007-drop-on-behalf-of-firm.yaml`: Drops unused `on_behalf_of_firm` column from `entitlement_audit_log`
 
 #### Spring Profiles
-- `local` (default): In-memory H2 (`jdbc:h2:mem:ias_entitlement`), H2 console at `/h2-console`, Swagger UI / OpenAPI enabled, `LocalHeaderAuthFilter`, JSON EEMS mocks.
-- `test`: In-memory H2 (`jdbc:h2:mem:ias_entitlement_test`), `LocalHeaderAuthFilter`, JSON EEMS mocks.
-- `prod,openshift`: Oracle JDBC (`ojdbc11`), OpenAPI/Swagger UI disabled, `ProdRestEemsPayloadProvider` configured via `eems.client.base-url`.
+- **Default (`application.yml` — production-ready):** Oracle JDBC (`ojdbc11`), `liquibase.contexts: prod`, `hibernate.ddl-auto: validate`, `open-in-view: false`, OpenAPI/Swagger UI disabled, `RestEemsPayloadProvider` configured via `eems.client.base-url`, and empty CORS allowlist unless configured via `IAS_CORS_ALLOWED_ORIGIN_PATTERNS`.
+- **`local` (`src/test/resources/application-local.yml`, via `bootTestRun` / `TestApiServiceApplication`):** In-memory H2 (`jdbc:h2:mem:ias_entitlement`), H2 console at `/h2-console`, Swagger UI / OpenAPI enabled (`LocalOpenApiConfig`), `ias.local-mocks.enabled: true` (`LocalHeaderAuthFilter`, `LocalSecurityConfig`, `DevPersonasController`, JSON EEMS/static-data/directory mocks), and localhost CORS enabled.
+- **`test` (`src/test/resources/application-test.yml`):** In-memory H2 (`jdbc:h2:mem:ias_entitlement_test`), `liquibase.contexts: test`, `ias.local-mocks.enabled: true`, and localhost CORS enabled.
 
 ### 4. `mfe-admin-ui`
 
-Standalone and host-mountable React 19 Micro-Frontend exposing `./MfeAdminRoot` via `@module-federation/vite`.
+Standalone and host-mountable React 19 Micro-Frontend exposing `./MfeAdminRoot` via `@module-federation/vite`, using TanStack Query v5 (`QueryClientProvider` scoped inside `MfeAdminRoot`) and shared layout primitives (`MasterDetailSplitLayout`, `UnsavedChangesBanner`, `DualListBuilder`, `WorkflowEntitlementGrid`, `ApprovalDiffModal`).
+
+The standalone dev harness (`dev/index.html`, `dev/main.tsx`) is served at `/` during `npm run dev` via a Vite serve-only plugin and is completely excluded from production `npm run build` output (`src/index.ts` / `remoteEntry.js`).
 
 #### Role-Routed Workspaces
 
@@ -165,7 +177,7 @@ Standalone and host-mountable React 19 Micro-Frontend exposing `./MfeAdminRoot` 
 
 Reference React 19 host application demonstrating Module Federation integration with `mfe-admin-ui` and live policy evaluation against `api-service`:
 
-- **Dev Persona Switcher (`TopBar`):** Lists all 20 local mock personas from `GET /api/v1/dev/personas` (including EMEA vs. NAM admins and users such as `mfe_admin_biz` vs. `mfe_admin_biz_nam` and `issuer_emea_baseline` vs. `issuer_nam_user`), displays `UserType`, `FunctionalUnit` / `ExternalFirm`, `Role`, and `Region` badges, and provides an `On_Behalf_Of_Firm` selector for `OPERATIONS` personas.
+- **Dev Persona Switcher (`TopBar`):** Lists all 20 local mock personas from `GET /api/v1/dev/personas` (including EMEA vs. NAM admins and users such as `mfe_admin_biz` vs. `mfe_admin_biz_nam` and `issuer_emea_baseline` vs. `issuer_nam_user`), and displays `UserType`, `FunctionalUnit` / `ExternalFirm`, `Role`, and `Region` badges.
 - **Capability-Gated Navigation (`Sidebar`):** Renders menu items dynamically via `<FeatureGate>` against `/api/v1/me/capabilities` and mounts `<MfeAdminRoot />` when **User & Role Management** (`ui:menu:admin`) is selected.
 - **Entitlement & Policy Inspector (`EntitlementInspector`):** Displays `userDisabled` fail-closed alerts, the resolved **Regional Data Group Visibility Policy** (for admin-view personas), raw Layer 1 EEMS payload vs. Layer 2 MFE context, the full capability decision table, and interactive buttons to test protected endpoints, `GET /api/v1/data-groups/visibility-policy`, and 4-Eyes RFC 9457 `ProblemDetail` responses.
 
@@ -250,22 +262,22 @@ export function AdminPortalPage({ capabilitiesResponse, accessToken }: Props) {
 
 | Prop | Type | Required | Description |
 |---|---|---|---|
-| `loginId` | `string` | Yes | Authenticated user identifier. Sent as `X-User-LoginId` in local/test mode. |
+| `loginId` | `string` | Yes | Authenticated user identifier used for UI context and Maker ≠ Checker guards. |
 | `role` | `string` | Recommended | Routes to the matching workspace (`MFE_ADMIN_BIZ`, `MFE_ADMIN_GIDA`, `MFE_ADMIN_EXT`, or `IT_SUPPORT_RO`). Missing/unauthorized roles render an access-denied panel. |
 | `externalFirm` | `string` | For `MFE_ADMIN_EXT` | Tenant firm ID used to scope the external admin workspace. |
-| `region` | `string` | No | Default region hint (`EMEA` by default). Sent as `X-User-Location`. |
+| `region` | `string` | No | Default region hint (`EMEA` by default) used to scope regional visibility lookups. |
 | `userType` | `string` | No | EEMS `UserType` (`Internal` / `External`). |
 | `functionalUnit` | `string` | No | EEMS `FunctionalUnit`. |
 | `groups` | `string[]` | No | EEMS `Groups`. |
 | `decisions` | `Record<string, MfeAdminDecision>` | No | Capability map from `/api/v1/me/capabilities`. Specifically reads `ui:action:admin:view` and `ui:action:admin:admin` to enforce view/write mode. |
 | `apiBaseUrl` | `string` | No | Base URL for `api-service` requests (defaults to `""`, using same-origin `/api/...`). |
-| `authHeaders` | `Record<string, string>` | No | Additional/override HTTP headers merged onto every API call (e.g., `Authorization: Bearer ...` in production SSO environments). |
+| `authHeaders` | `Record<string, string>` | Recommended | HTTP headers sent on every `api-service` call (e.g., `Authorization: Bearer ...` in production SSO environments, or `X-User-LoginId` / `X-User-Location` / `X-App-Name` in local dev). |
 
 ### 4. API Proxying, CORS, & Headers
 
 - **Same-origin proxy (recommended):** Route `/api/*` from the host portal to `api-service` and omit `apiBaseUrl`.
-- **Cross-origin API:** Set `apiBaseUrl` on `<MfeAdminRoot />` and ensure `api-service` CORS allows the host portal origin.
-- **Request headers:** `createAdminApiClient` automatically sends `X-User-LoginId`, `X-User-Location`, and `X-App-Name: IAS`, then spreads `authHeaders` on top (so the host can supply `Authorization` or override any header).
+- **Cross-origin API:** Set `apiBaseUrl` on `<MfeAdminRoot />` and configure `IAS_CORS_ALLOWED_ORIGIN_PATTERNS` on `api-service` to allow the host portal origin.
+- **Request headers:** `createAdminApiClient` sends only the headers supplied via `authHeaders` (plus `Content-Type: application/json` for requests with a JSON body) — it does not hardcode or inject local `X-User-*` headers on its own.
 
 ### 5. Portal Theming (Optional)
 
@@ -293,12 +305,15 @@ All components in `mfe-admin-ui` consume CSS custom properties defined in `mfe-a
 # Run all unit and integration tests
 ./gradlew test
 
-# Start api-service locally on http://localhost:8080 (profile: local)
-# Automatically builds entitlement-mappings-kotlin:assemble first
-./gradlew :api-service:bootRun
+# Start api-service locally on http://localhost:8080 (launches TestApiServiceApplication
+# with profile `local`, in-memory H2, and mock EEMS/static-data/directory fixtures).
+# Automatically builds entitlement-mappings-kotlin:assemble first.
+./gradlew :api-service:bootTestRun
 ```
 
-Local developer endpoints (profile `local`):
+> **Note:** `:api-service:bootRun` launches the production-clean `ApiServiceApplication` (Oracle JDBC, `RestEemsPayloadProvider`, no H2 or local mocks). Use `:api-service:bootTestRun` for local development.
+
+Local developer endpoints (`bootTestRun` / profile `local`):
 - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
 - **H2 Console:** `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:ias_entitlement`, user: `sa`, empty password)
 - **Mock Personas:** `GET http://localhost:8080/api/v1/dev/personas`
@@ -344,19 +359,29 @@ npm run build
 
 ---
 
+## Containerization & OpenShift Deployment
+
+- **Dockerfiles:** `api-service/Dockerfile` (multi-stage Eclipse Temurin 25 build, OpenShift `restricted-v2` SCC compatible; intentionally omits `entitlement-mappings.jar` so the policy bundle is mounted at runtime), `mfe-admin-ui/Dockerfile`, and `web-ui/Dockerfile` (Nginx-served static bundles).
+- **OpenShift Manifests (`k8s/openshift/`):** `configmap.yaml`, `deployment.yaml`, `service.yaml`, and `route.yaml`. `deployment.yaml` uses a `load-policy-jar` `initContainer` to verify `entitlement-mappings.jar.sha256` and mount the verified JAR read-only at `/opt/policies/entitlement-mappings.jar`.
+
+---
+
 ## Configuration Reference
 
-Key properties from `api-service/src/main/resources/application.yml`:
+Key properties from `api-service/src/main/resources/application.yml` (overridden for local/test in `api-service/src/test/resources/application-{local,test}.yml`):
 
 | Property / Env Var | Default | Description |
 |---|---|---|
 | `SERVER_PORT` (`server.port`) | `8080` | HTTP port for `api-service`. |
 | `POLICY_JAR_PATH` (`policy.jar.path`) | `../entitlement-mappings-kotlin/build/libs/entitlement-mappings.jar` | Filesystem path to the compiled Kotlin DSL policy JAR (with optional `.sha256` sibling). |
+| `LIQUIBASE_CONTEXTS` (`spring.liquibase.contexts`) | `prod` (`local`/`test` in dev/test) | Liquibase changelog contexts to execute on startup. |
+| `IAS_CORS_ALLOWED_ORIGIN_PATTERNS` (`ias.cors.allowed-origin-patterns`) | *(empty)* (`http://localhost:*, http://127.0.0.1:*` in `local`/`test`) | Allowed CORS origin patterns for `api-service`. |
+| `ias.local-mocks.enabled` | `false` (`true` in `local`/`test`) | Activates test-classpath mock EEMS/static-data/directory providers, `LocalHeaderAuthFilter`, `LocalSecurityConfig`, and `DevPersonasController`. |
 | `ias.data-group.feature-flags.scope-toggle-enabled` | `true` | Enables/disables the Data Group scope selector in the UI and API. |
 | `ias.data-group.feature-flags.allowed-creation-scopes` | `PRODUCT_ONLY, AGENCY_DEALER_ONLY, ALL` | Scopes permitted when authoring new Data Groups. |
 | `ias.data-group.feature-flags.regions.<REGION>.<internal\|external>.{product-enabled, agency-dealer-enabled}` | `NAM`: products only; `EMEA`/`APAC`/`LATAM`: agencies & dealers only | Per-region Internal and External entity visibility flags. |
 | `ias.data-group.feature-flags.legal-entity-region-overrides` | *(empty map)* | Optional overrides mapping specific legal entity codes to canonical regions (`NAM`, `LATAM`, `EMEA`, `APAC`). |
-| `DB_URL` (`spring.datasource.url`) | `jdbc:oracle:thin:@//oracle-host:1521/IAS_PDB` (`prod`/`openshift`) | Oracle JDBC URL for production profiles. |
-| `DB_USERNAME` (`spring.datasource.username`) | `ias_entitlement` | Oracle database username (`prod`/`openshift`). |
-| `DB_PASSWORD` (`spring.datasource.password`) | *(empty)* | Oracle database password (`prod`/`openshift`). |
-| `EEMS_BASE_URL` (`eems.client.base-url`) | `https://eems.internal.firm/api/v1` | Upstream EEMS REST API base URL (`prod`/`openshift`). |
+| `DB_URL` (`spring.datasource.url`) | `jdbc:oracle:thin:@//oracle-host:1521/IAS_PDB` | Oracle JDBC URL (overridden to H2 in `local`/`test`). |
+| `DB_USERNAME` (`spring.datasource.username`) | `ias_entitlement` | Oracle database username. |
+| `DB_PASSWORD` (`spring.datasource.password`) | *(empty)* | Oracle database password. |
+| `EEMS_BASE_URL` (`eems.client.base-url`) | `https://eems.internal.firm/api/v1` | Upstream EEMS REST API base URL used by `RestEemsPayloadProvider`. |

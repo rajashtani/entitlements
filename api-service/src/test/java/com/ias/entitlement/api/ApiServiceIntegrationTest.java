@@ -134,7 +134,6 @@ class ApiServiceIntegrationTest {
         // 1. Self-approval denied for ops_supervisor on PAY-2026-0002 (maker_id = ops_supervisor)
         mockMvc.perform(post("/api/v1/policy/evaluate-4eyes")
                         .header("X-User-LoginId", "ops_supervisor")
-                        .header("X-On-Behalf-Of-Firm", "Global_Issuer_PLC")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -148,10 +147,9 @@ class ApiServiceIntegrationTest {
                 .andExpect(jsonPath("$.rule", is("SOD-01/SOD-02")))
                 .andExpect(jsonPath("$.reason", containsString("Maker_ID == Checker_ID")));
 
-        // 2. ops_supervisor approving ops_clerk's TRD-2026-0001 succeeds and logs on_behalf_of_firm
+        // 2. ops_supervisor approving ops_clerk's TRD-2026-0001 succeeds and writes audit log
         mockMvc.perform(post("/api/v1/policy/evaluate-4eyes")
                         .header("X-User-LoginId", "ops_supervisor")
-                        .header("X-On-Behalf-Of-Firm", "Global_Issuer_PLC")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -162,7 +160,7 @@ class ApiServiceIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.allowed", is(true)))
-                .andExpect(jsonPath("$.onBehalfOfFirm", is("Global_Issuer_PLC")));
+                .andExpect(jsonPath("$.actorId", is("ops_supervisor")));
 
         // 3. Human Check_L1 allowed on SYSTEM_EPIM record TRD-EPIM-9001
         mockMvc.perform(post("/api/v1/policy/evaluate-4eyes")
@@ -181,9 +179,9 @@ class ApiServiceIntegrationTest {
                 .andExpect(jsonPath("$.reason", containsString("SYSTEM_EPIM")));
 
         // Verify immutable audit log entries were persisted
-        Integer auditCount = jdbcClient.sql("SELECT COUNT(*) FROM entitlement_audit_log WHERE on_behalf_of_firm = 'Global_Issuer_PLC'")
+        Integer auditCount = jdbcClient.sql("SELECT COUNT(*) FROM entitlement_audit_log WHERE actor_id = 'ops_supervisor' AND record_id IN ('PAY-2026-0002', 'TRD-2026-0001')")
                 .query(Integer.class)
                 .single();
-        assertTrue(auditCount >= 2, "Expected at least 2 audit rows with on_behalf_of_firm=Global_Issuer_PLC");
+        assertTrue(auditCount >= 2, "Expected at least 2 audit rows for ops_supervisor");
     }
 }

@@ -42,7 +42,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("Phase 1 feature flags hide Corporate_Actions and Reconciliation even when present in EEMS")
     void phase1FeatureFlagsDenyCorporateActionsAndReconciliation() {
-        UserProfile profile = new UserProfile("ops_superuser", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("ops_superuser", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -71,7 +71,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("External ISSUER baseline gets View only, no Direct Issuance, and no Manual Trade")
     void externalIssuerBaseline() {
-        UserProfile profile = new UserProfile("issuer_emea_baseline", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("issuer_emea_baseline", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "External",
@@ -105,7 +105,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("External ISSUER elevated via MFE gets Direct Issuance and elevated Create/Check_L1 within Group ceiling")
     void externalIssuerElevated() {
-        UserProfile profile = new UserProfile("issuer_emea_elevated", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("issuer_emea_elevated", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "External",
@@ -138,7 +138,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("External MFE elevation cannot exceed EEMS Group delegable ceiling")
     void externalElevationRespectsGroupCeiling() {
-        UserProfile profile = new UserProfile("auditor_ext", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("auditor_ext", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "External",
@@ -160,7 +160,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("External DEALER gets Manual Trade and Placing Dealer payment restriction flag")
     void externalDealerFeatures() {
-        UserProfile profile = new UserProfile("dealer_emea", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("dealer_emea", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "External",
@@ -182,7 +182,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("External BONDHOLDER with Direct Issuance Data Group gets Direct Issuance but not Manual Trade")
     void externalBondholderDirectIssuance() {
-        UserProfile profile = new UserProfile("bondholder_small", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("bondholder_small", "EMEA", "IAS");
         EemsPayload eems = new EemsPayload(
                 Map.of(
                         "UserType", "External",
@@ -201,7 +201,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("Internal OPERATIONS Clerk / Supervisor / Super User profiles honor exact EEMS actions and Direct Issuance")
     void internalOperationsProfiles() {
-        UserProfile clerkProfile = new UserProfile("ops_clerk", "EMEA", "IAS", "Global_Issuer_PLC");
+        UserProfile clerkProfile = new UserProfile("ops_clerk", "EMEA", "IAS");
         EemsPayload clerkEems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -218,7 +218,7 @@ class IasEntitlementMappingsTest {
         assertFalse(eval(IasCapabilities.FEATURE_MANUAL_TRADE, clerkProfile, clerkEems, MfeContext.empty()).allowed());
         assertFalse(eval("ui:action:issuance:admin", clerkProfile, clerkEems, MfeContext.empty()).allowed());
 
-        UserProfile superUserProfile = new UserProfile("ops_superuser", "EMEA", "IAS", null);
+        UserProfile superUserProfile = new UserProfile("ops_superuser", "EMEA", "IAS");
         EemsPayload superUserEems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -235,7 +235,7 @@ class IasEntitlementMappingsTest {
         assertFalse(eval("ui:action:payments:delete", superUserProfile, superUserEems, MfeContext.empty()).allowed());
 
         // Phase 1.1 v2.5 addendum: GIDA-assigned fine-grained user_entitlements elevate internal OPS users
-        UserProfile namClerkProfile = new UserProfile("ops_clerk_nam", "NAM", "IAS", null);
+        UserProfile namClerkProfile = new UserProfile("ops_clerk_nam", "NAM", "IAS");
         EemsPayload namClerkEems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -256,7 +256,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("MFE Admin roles get Admin rights; GIDA has zero business modules; IT_SUPPORT_RO is View-only")
     void mfeAdminAndItSupportRoles() {
-        UserProfile gidaProfile = new UserProfile("mfe_admin_gida", "EMEA", "IAS", null);
+        UserProfile gidaProfile = new UserProfile("mfe_admin_gida", "EMEA", "IAS");
         EemsPayload gidaEems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -274,7 +274,7 @@ class IasEntitlementMappingsTest {
         assertFalse(eval(IasCapabilities.MENU_DASHBOARD, gidaProfile, gidaEems, MfeContext.empty()).allowed());
         assertFalse(eval("ui:action:dashboards:view", gidaProfile, gidaEems, MfeContext.empty()).allowed());
 
-        UserProfile itSupportProfile = new UserProfile("it_support_ro", "EMEA", "IAS", null);
+        UserProfile itSupportProfile = new UserProfile("it_support_ro", "EMEA", "IAS");
         EemsPayload itSupportEems = new EemsPayload(
                 Map.of(
                         "UserType", "Internal",
@@ -295,7 +295,7 @@ class IasEntitlementMappingsTest {
     @Test
     @DisplayName("Unknown capability returns explicit deny")
     void unknownCapabilityIsDenied() {
-        UserProfile profile = new UserProfile("ops_clerk", "EMEA", "IAS", null);
+        UserProfile profile = new UserProfile("ops_clerk", "EMEA", "IAS");
         Decision decision = eval("ui:unknown:capability", profile, EemsPayload.empty(), MfeContext.empty());
 
         assertFalse(decision.allowed());

@@ -29,9 +29,6 @@ public class AuditLogEntity extends AbstractPersistableEntity<String> {
     @Column(name = "actor_id", length = 64, nullable = false)
     private String actorId;
 
-    @Column(name = "on_behalf_of_firm", length = 128)
-    private String onBehalfOfFirm;
-
     @Column(name = "action", length = 32, nullable = false)
     private String action;
 

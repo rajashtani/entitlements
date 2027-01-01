@@ -7,7 +7,7 @@ Enhance the Admin MFE (`mfe-admin-ui`) and backend (`api-service`) for **Issuer 
   1. `eems_data_model_specification_v2_5.md` (updated from v2.4 with Phase 1.1 operating-model addenda).
   2. `unified_portal_navigation_architecture_ias.md` (IAS menu hierarchy, persona views, Phase 1 feature flags, UI gating).
   3. `eems_capabilities.md` (Two-layer EEMS vs. MFE split).
-* **Baseline Audit Logging (Mandatory in Phase 1.1):** All Phase 1.1 create, edit, assign, approve, reject, deactivate, and user-disable mutations must write immutable baseline audit rows (`actor_id`, `on_behalf_of_firm`, `action`, `module`, `record_id`, `created_at`, `details_json`) to `entitlement_audit_log`.
+* **Baseline Audit Logging (Mandatory in Phase 1.1):** All Phase 1.1 create, edit, assign, approve, reject, deactivate, and user-disable mutations must write immutable baseline audit rows (`actor_id`, `action`, `module`, `record_id`, `created_at`, `details_json`) to `entitlement_audit_log`.
 * **Deferred to Phase 1.2:**
   * Audit trail UI viewer, rejection reasons, full historical change timelines, and withdraw/cancel logs.
   * Google-style full-text search across MFE and backend services.
