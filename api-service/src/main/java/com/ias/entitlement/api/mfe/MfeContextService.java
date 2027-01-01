@@ -1,7 +1,9 @@
 package com.ias.entitlement.api.mfe;
 
+import com.ias.entitlement.api.repository.DataGroupAssignmentRepository;
+import com.ias.entitlement.api.repository.UserAccessStatusRepository;
+import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.contract.MfeContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -17,70 +19,37 @@ import java.util.Map;
 @Service
 public class MfeContextService {
 
-    private final JdbcClient jdbcClient;
+    private final UserAccessStatusRepository userAccessStatusRepository;
+    private final DataGroupAssignmentRepository dataGroupAssignmentRepository;
+    private final UserEntitlementRepository userEntitlementRepository;
 
-    public MfeContextService(JdbcClient jdbcClient) {
-        this.jdbcClient = jdbcClient;
+    public MfeContextService(
+            UserAccessStatusRepository userAccessStatusRepository,
+            DataGroupAssignmentRepository dataGroupAssignmentRepository,
+            UserEntitlementRepository userEntitlementRepository
+    ) {
+        this.userAccessStatusRepository = userAccessStatusRepository;
+        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
+        this.userEntitlementRepository = userEntitlementRepository;
     }
 
     public boolean isUserDisabled(String loginId) {
-        if (loginId == null || loginId.isBlank()) {
-            return false;
-        }
-        return jdbcClient.sql("""
-                SELECT is_disabled
-                FROM mfe_user_access_status
-                WHERE user_id = :userId
-                """)
-                .param("userId", loginId)
-                .query(Boolean.class)
-                .optional()
-                .orElse(false);
+        return loginId != null
+                && !loginId.isBlank()
+                && userAccessStatusRepository.existsByUserIdAndDisabledTrue(loginId);
     }
 
     public MfeContext loadForUser(String loginId) {
-        if (loginId == null || loginId.isBlank()) {
-            return MfeContext.empty();
-        }
-        if (isUserDisabled(loginId)) {
+        if (loginId == null || loginId.isBlank() || isUserDisabled(loginId)) {
             return MfeContext.empty();
         }
 
-        List<String> dataGroupIds = jdbcClient.sql("""
-                SELECT DISTINCT g.id
-                FROM mfe_user_data_group_assignments a
-                JOIN mfe_data_groups g ON g.id = a.data_group_id
-                WHERE a.target_type = 'USER'
-                  AND a.user_id = :userId
-                  AND a.status = 'ACTIVE'
-                  AND g.status = 'ACTIVE'
-                  AND g.is_active = true
-                ORDER BY g.id
-                """)
-                .param("userId", loginId)
-                .query(String.class)
-                .list();
-
-        List<EntitlementRow> entitlements = jdbcClient.sql("""
-                SELECT w.code AS module_code, ed.code AS capability_code
-                FROM user_entitlements ue
-                JOIN entitlement_definitions ed ON ed.entitlement_id = ue.entitlement_id
-                JOIN workflows w ON w.workflow_id = ed.workflow_id
-                WHERE ue.user_id = :userId
-                  AND ue.status IN ('ACTIVE', 'PENDING_REVOKE')
-                  AND ed.is_active = true
-                  AND w.is_active = true
-                ORDER BY w.code, ed.code
-                """)
-                .param("userId", loginId)
-                .query((rs, rowNum) -> new EntitlementRow(
-                        rs.getString("module_code"),
-                        rs.getString("capability_code")
-                ))
-                .list();
+        List<String> dataGroupIds = dataGroupAssignmentRepository.findActiveUserAssignedGroupIds(loginId);
+        List<UserEntitlementRepository.WorkflowCapabilitySummary> entitlements =
+                userEntitlementRepository.findEffectiveCapabilitiesByUserId(loginId);
 
         Map<String, List<String>> elevatedActions = new LinkedHashMap<>();
-        for (EntitlementRow row : entitlements) {
+        for (UserEntitlementRepository.WorkflowCapabilitySummary row : entitlements) {
             String eemsAction = capabilityCodeToEemsAction(row.capabilityCode());
             if (eemsAction != null) {
                 elevatedActions.computeIfAbsent(row.moduleCode(), ignored -> new ArrayList<>()).add(eemsAction);
@@ -111,8 +80,5 @@ public class MfeContextService {
             case "admin" -> "Admin";
             default -> null;
         };
-    }
-
-    private record EntitlementRow(String moduleCode, String capabilityCode) {
     }
 }

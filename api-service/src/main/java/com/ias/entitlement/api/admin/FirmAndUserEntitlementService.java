@@ -1,16 +1,30 @@
 package com.ias.entitlement.api.admin;
 
 import com.ias.entitlement.api.eems.EemsPayloadProvider;
-import com.ias.entitlement.api.mfe.MfeContextService;
+import com.ias.entitlement.api.entity.DataGroupAssignmentEntity;
+import com.ias.entitlement.api.entity.EntitlementDefinitionEntity;
+import com.ias.entitlement.api.entity.FirmEntitlementEntity;
+import com.ias.entitlement.api.entity.FirmSettingsEntity;
+import com.ias.entitlement.api.entity.UserAccessStatusEntity;
+import com.ias.entitlement.api.entity.UserEntitlementEntity;
+import com.ias.entitlement.api.repository.DataGroupAssignmentRepository;
+import com.ias.entitlement.api.repository.DataGroupItemRepository;
+import com.ias.entitlement.api.repository.DataGroupRepository;
+import com.ias.entitlement.api.repository.DataGroupRepository.DataGroupSummary;
+import com.ias.entitlement.api.repository.EntitlementDefinitionRepository;
+import com.ias.entitlement.api.repository.FirmEntitlementRepository;
+import com.ias.entitlement.api.repository.FirmEntitlementRepository.FirmEntitlementSummary;
+import com.ias.entitlement.api.repository.FirmSettingsRepository;
+import com.ias.entitlement.api.repository.UserAccessStatusRepository;
+import com.ias.entitlement.api.repository.UserEntitlementRepository;
+import com.ias.entitlement.api.repository.UserEntitlementRepository.UserEntitlementSummary;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.EemsPayload;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,7 +52,14 @@ public class FirmAndUserEntitlementService {
             "external_portal_access", Set.of("Reports", "Dashboards")
     );
 
-    private final JdbcClient jdbcClient;
+    private final FirmSettingsRepository firmSettingsRepository;
+    private final FirmEntitlementRepository firmEntitlementRepository;
+    private final UserEntitlementRepository userEntitlementRepository;
+    private final EntitlementDefinitionRepository entitlementDefinitionRepository;
+    private final DataGroupRepository dataGroupRepository;
+    private final DataGroupItemRepository dataGroupItemRepository;
+    private final DataGroupAssignmentRepository dataGroupAssignmentRepository;
+    private final UserAccessStatusRepository userAccessStatusRepository;
     private final UserFirmDirectoryService directoryService;
     private final EemsPayloadProvider eemsPayloadProvider;
     private final AuditLogService auditLogService;
@@ -46,14 +67,28 @@ public class FirmAndUserEntitlementService {
     private final ObjectMapper objectMapper;
 
     public FirmAndUserEntitlementService(
-            JdbcClient jdbcClient,
+            FirmSettingsRepository firmSettingsRepository,
+            FirmEntitlementRepository firmEntitlementRepository,
+            UserEntitlementRepository userEntitlementRepository,
+            EntitlementDefinitionRepository entitlementDefinitionRepository,
+            DataGroupRepository dataGroupRepository,
+            DataGroupItemRepository dataGroupItemRepository,
+            DataGroupAssignmentRepository dataGroupAssignmentRepository,
+            UserAccessStatusRepository userAccessStatusRepository,
             UserFirmDirectoryService directoryService,
             EemsPayloadProvider eemsPayloadProvider,
             AuditLogService auditLogService,
             RegionEvaluationService regionEvaluationService,
             ObjectMapper objectMapper
     ) {
-        this.jdbcClient = jdbcClient;
+        this.firmSettingsRepository = firmSettingsRepository;
+        this.firmEntitlementRepository = firmEntitlementRepository;
+        this.userEntitlementRepository = userEntitlementRepository;
+        this.entitlementDefinitionRepository = entitlementDefinitionRepository;
+        this.dataGroupRepository = dataGroupRepository;
+        this.dataGroupItemRepository = dataGroupItemRepository;
+        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
+        this.userAccessStatusRepository = userAccessStatusRepository;
         this.directoryService = directoryService;
         this.eemsPayloadProvider = eemsPayloadProvider;
         this.auditLogService = auditLogService;
@@ -75,7 +110,8 @@ public class FirmAndUserEntitlementService {
             AdminDtos.UpdateFirmSettingsRequest request
     ) {
         requireGidaAdmin(caller);
-        loadFirmOrThrow(firmId);
+        FirmSettingsEntity firm = firmSettingsRepository.findById(firmId)
+                .orElseThrow(() -> AdminProblemException.notFound("firm-not-found", "Firm '" + firmId + "' was not found"));
         if (request == null || request.makerCheckerEnabled() == null) {
             throw AdminProblemException.badRequest(
                     "missing-maker-checker-flag",
@@ -83,19 +119,10 @@ public class FirmAndUserEntitlementService {
             );
         }
 
-        Instant now = Instant.now();
-        jdbcClient.sql("""
-                UPDATE firm_settings
-                SET maker_checker_enabled = :enabled,
-                    updated_by = :updatedBy,
-                    updated_at = :updatedAt
-                WHERE firm_id = :firmId
-                """)
-                .param("enabled", request.makerCheckerEnabled())
-                .param("updatedBy", caller.loginId())
-                .param("updatedAt", Timestamp.from(now))
-                .param("firmId", firmId)
-                .update();
+        firm.setMakerCheckerEnabled(request.makerCheckerEnabled());
+        firm.setUpdatedBy(caller.loginId());
+        firm.setUpdatedAt(Instant.now());
+        firmSettingsRepository.saveAndFlush(firm);
 
         auditLogService.logAdminAction(
                 caller,
@@ -105,7 +132,7 @@ public class FirmAndUserEntitlementService {
                 Map.of("makerCheckerEnabled", request.makerCheckerEnabled())
         );
 
-        return loadFirmOrThrow(firmId);
+        return regionEvaluationService.toFirmSummaryDto(firm);
     }
 
     // ==================== FIRM ENTITLEMENT CEILINGS ====================
@@ -114,36 +141,20 @@ public class FirmAndUserEntitlementService {
         authorizeFirmRead(caller, firmId);
         AdminDtos.FirmSummaryDto firm = loadFirmOrThrow(firmId);
         List<String> eemsCeilingCodes = computeEemsCeilingCodesForGroup(firm.eemsGroup());
-
-        List<FirmEntitlementRow> rows = jdbcClient.sql("""
-                SELECT fe.entitlement_id, ed.code, fe.is_active, fe.status, fe.maker_id
-                FROM firm_entitlements fe
-                JOIN entitlement_definitions ed ON ed.entitlement_id = fe.entitlement_id
-                WHERE fe.firm_id = :firmId
-                ORDER BY ed.code
-                """)
-                .param("firmId", firmId)
-                .query((rs, rowNum) -> new FirmEntitlementRow(
-                        rs.getString("entitlement_id"),
-                        rs.getString("code"),
-                        rs.getBoolean("is_active"),
-                        rs.getString("status"),
-                        rs.getString("maker_id")
-                ))
-                .list();
+        List<FirmEntitlementSummary> rows = firmEntitlementRepository.findSummariesByFirmId(firmId);
 
         List<String> active = new ArrayList<>();
         List<String> pendingAdditions = new ArrayList<>();
         List<String> pendingRemovals = new ArrayList<>();
         String pendingMakerId = null;
 
-        for (FirmEntitlementRow row : rows) {
-            if ("ACTIVE".equals(row.status()) && row.isActive()) {
+        for (FirmEntitlementSummary row : rows) {
+            if ("ACTIVE".equals(row.status()) && row.active()) {
                 active.add(row.code());
-            } else if ("PENDING_APPROVAL".equals(row.status()) && row.isActive()) {
+            } else if ("PENDING_APPROVAL".equals(row.status()) && row.active()) {
                 pendingAdditions.add(row.code());
                 pendingMakerId = row.makerId();
-            } else if ("PENDING_APPROVAL".equals(row.status()) && !row.isActive()) {
+            } else if ("PENDING_APPROVAL".equals(row.status()) && !row.active()) {
                 // Remains effectively active until checker approves removal
                 active.add(row.code());
                 pendingRemovals.add(row.code());
@@ -195,94 +206,61 @@ public class FirmAndUserEntitlementService {
         }
 
         Set<String> requestedSet = new LinkedHashSet<>(requestedCodes);
-        List<FirmEntitlementRow> currentRows = jdbcClient.sql("""
-                SELECT fe.entitlement_id, ed.code, fe.is_active, fe.status, fe.maker_id
-                FROM firm_entitlements fe
-                JOIN entitlement_definitions ed ON ed.entitlement_id = fe.entitlement_id
-                WHERE fe.firm_id = :firmId
-                """)
-                .param("firmId", firmId)
-                .query((rs, rowNum) -> new FirmEntitlementRow(
-                        rs.getString("entitlement_id"),
-                        rs.getString("code"),
-                        rs.getBoolean("is_active"),
-                        rs.getString("status"),
-                        rs.getString("maker_id")
-                ))
-                .list();
+        List<FirmEntitlementSummary> currentRows = firmEntitlementRepository.findSummariesByFirmId(firmId);
 
-        Map<String, FirmEntitlementRow> currentByCode = new LinkedHashMap<>();
-        for (FirmEntitlementRow r : currentRows) {
+        Map<String, FirmEntitlementSummary> currentByCode = new LinkedHashMap<>();
+        for (FirmEntitlementSummary r : currentRows) {
             currentByCode.put(r.code(), r);
         }
 
         // Handle removals or cancellations of previous pending additions
-        for (FirmEntitlementRow existing : currentRows) {
+        for (FirmEntitlementSummary existing : currentRows) {
             if (!requestedSet.contains(existing.code())) {
-                if ("PENDING_APPROVAL".equals(existing.status()) && existing.isActive()) {
-                    // Cancel unapproved pending addition
-                    jdbcClient.sql("DELETE FROM firm_entitlements WHERE firm_id = :firmId AND entitlement_id = :entId")
-                            .param("firmId", firmId)
-                            .param("entId", existing.entitlementId())
-                            .update();
-                } else if (("ACTIVE".equals(existing.status()) && existing.isActive())
-                        || ("PENDING_APPROVAL".equals(existing.status()) && !existing.isActive())) {
-                    // Stage removal in PENDING_APPROVAL (stays effective until checker approves)
-                    jdbcClient.sql("""
-                            UPDATE firm_entitlements
-                            SET is_active = false,
-                                status = 'PENDING_APPROVAL',
-                                maker_id = :makerId,
-                                checker_id = NULL
-                            WHERE firm_id = :firmId AND entitlement_id = :entId
-                            """)
-                            .param("makerId", caller.loginId())
-                            .param("firmId", firmId)
-                            .param("entId", existing.entitlementId())
-                            .update();
+                if ("PENDING_APPROVAL".equals(existing.status()) && existing.active()) {
+                    firmEntitlementRepository.deleteByFirmIdAndEntitlementId(firmId, existing.entitlementId());
+                } else if (("ACTIVE".equals(existing.status()) && existing.active())
+                        || ("PENDING_APPROVAL".equals(existing.status()) && !existing.active())) {
+                    firmEntitlementRepository.updateState(
+                            firmId,
+                            existing.entitlementId(),
+                            false,
+                            "PENDING_APPROVAL",
+                            caller.loginId(),
+                            null
+                    );
                 }
             }
         }
 
         // Handle additions or restorations
+        List<FirmEntitlementEntity> toInsert = new ArrayList<>();
         for (String code : requestedSet) {
             String entId = defIdByCode.get(code);
-            FirmEntitlementRow existing = currentByCode.get(code);
+            FirmEntitlementSummary existing = currentByCode.get(code);
             if (existing == null) {
-                jdbcClient.sql("""
-                        INSERT INTO firm_entitlements
-                            (firm_id, entitlement_id, is_active, status, maker_id, checker_id)
-                        VALUES
-                            (:firmId, :entId, true, 'PENDING_APPROVAL', :makerId, NULL)
-                        """)
-                        .param("firmId", firmId)
-                        .param("entId", entId)
-                        .param("makerId", caller.loginId())
-                        .update();
-            } else if ("PENDING_APPROVAL".equals(existing.status()) && !existing.isActive()) {
-                // Restore previously staged removal back to ACTIVE
-                jdbcClient.sql("""
-                        UPDATE firm_entitlements
-                        SET is_active = true, status = 'ACTIVE'
-                        WHERE firm_id = :firmId AND entitlement_id = :entId
-                        """)
-                        .param("firmId", firmId)
-                        .param("entId", entId)
-                        .update();
-            } else if (!existing.isActive() && "ACTIVE".equals(existing.status())) {
-                jdbcClient.sql("""
-                        UPDATE firm_entitlements
-                        SET is_active = true,
-                            status = 'PENDING_APPROVAL',
-                            maker_id = :makerId,
-                            checker_id = NULL
-                        WHERE firm_id = :firmId AND entitlement_id = :entId
-                        """)
-                        .param("makerId", caller.loginId())
-                        .param("firmId", firmId)
-                        .param("entId", entId)
-                        .update();
+                toInsert.add(new FirmEntitlementEntity(
+                        firmId,
+                        entId,
+                        true,
+                        "PENDING_APPROVAL",
+                        caller.loginId(),
+                        null
+                ));
+            } else if ("PENDING_APPROVAL".equals(existing.status()) && !existing.active()) {
+                firmEntitlementRepository.restoreActiveById(firmId, entId);
+            } else if (!existing.active() && "ACTIVE".equals(existing.status())) {
+                firmEntitlementRepository.updateState(
+                        firmId,
+                        entId,
+                        true,
+                        "PENDING_APPROVAL",
+                        caller.loginId(),
+                        null
+                );
             }
+        }
+        if (!toInsert.isEmpty()) {
+            firmEntitlementRepository.saveAllAndFlush(toInsert);
         }
 
         auditLogService.logAdminAction(
@@ -317,16 +295,10 @@ public class FirmAndUserEntitlementService {
             assignableCodes = computeInternalAssignableCodes(eems);
         }
 
-        String pendingMakerId = jdbcClient.sql("""
-                SELECT maker_id
-                FROM user_entitlements
-                WHERE user_id = :userId
-                  AND status IN ('PENDING_APPROVAL', 'PENDING_REVOKE')
-                FETCH FIRST 1 ROWS ONLY
-                """)
-                .param("userId", user.loginId())
-                .query(String.class)
-                .optional()
+        String pendingMakerId = userEntitlementRepository.findSummariesByUserId(user.loginId()).stream()
+                .filter(s -> "PENDING_APPROVAL".equals(s.status()) || "PENDING_REVOKE".equals(s.status()))
+                .map(UserEntitlementSummary::makerId)
+                .findFirst()
                 .orElse(null);
 
         return new AdminDtos.UserEntitlementsResponse(
@@ -429,22 +401,19 @@ public class FirmAndUserEntitlementService {
         }
 
         if (immediateActivation) {
-            jdbcClient.sql("DELETE FROM user_entitlements WHERE user_id = :userId")
-                    .param("userId", user.loginId())
-                    .update();
-
-            for (String code : requestedCodes) {
-                jdbcClient.sql("""
-                        INSERT INTO user_entitlements
-                            (user_id, firm_id, entitlement_id, status, maker_id, checker_id)
-                        VALUES
-                            (:userId, :firmId, :entId, 'ACTIVE', :actorId, :actorId)
-                        """)
-                        .param("userId", user.loginId())
-                        .param("firmId", targetFirmId)
-                        .param("entId", defIdByCode.get(code))
-                        .param("actorId", caller.loginId())
-                        .update();
+            userEntitlementRepository.deleteAllByUserId(user.loginId());
+            List<UserEntitlementEntity> newEntities = requestedCodes.stream()
+                    .map(code -> new UserEntitlementEntity(
+                            user.loginId(),
+                            targetFirmId,
+                            defIdByCode.get(code),
+                            "ACTIVE",
+                            caller.loginId(),
+                            caller.loginId()
+                    ))
+                    .toList();
+            if (!newEntities.isEmpty()) {
+                userEntitlementRepository.saveAllAndFlush(newEntities);
             }
 
             auditLogService.logAdminAction(
@@ -482,36 +451,24 @@ public class FirmAndUserEntitlementService {
             throw AdminProblemException.forbidden("role-not-authorized", "Not authorized to view assignments");
         }
 
-        List<AdminDtos.DataGroupAssignmentDto> all = jdbcClient.sql("""
-                SELECT a.id, a.target_type, a.user_id, a.external_firm, a.data_group_id,
-                       g.name AS data_group_name, a.subset_item_ids_json, a.assigned_by_role,
-                       a.status, a.maker_id, a.checker_id
-                FROM mfe_user_data_group_assignments a
-                JOIN mfe_data_groups g ON g.id = a.data_group_id
-                WHERE g.is_active = true
-                ORDER BY a.target_type, a.external_firm, a.user_id, a.id
-                """)
-                .query((rs, rowNum) -> new AdminDtos.DataGroupAssignmentDto(
-                        rs.getString("id"),
-                        rs.getString("target_type"),
-                        rs.getString("user_id"),
-                        rs.getString("external_firm"),
-                        rs.getString("data_group_id"),
-                        rs.getString("data_group_name"),
-                        parseSubsetJson(rs.getString("subset_item_ids_json")),
-                        rs.getString("assigned_by_role"),
-                        rs.getString("status"),
-                        rs.getString("maker_id"),
-                        rs.getString("checker_id")
-                ))
-                .list();
+        String normalizedFirm = (firmIdFilter == null || firmIdFilter.isBlank()) ? null : firmIdFilter.trim();
+        String normalizedUser = (userIdFilter == null || userIdFilter.isBlank()) ? null : userIdFilter.trim();
 
-        String finalFirm = firmIdFilter;
-        return all.stream()
-                .filter(a -> finalFirm == null || finalFirm.isBlank()
-                        || (a.externalFirm() != null && finalFirm.equalsIgnoreCase(a.externalFirm())))
-                .filter(a -> userIdFilter == null || userIdFilter.isBlank()
-                        || (a.userId() != null && userIdFilter.equalsIgnoreCase(a.userId())))
+        return dataGroupAssignmentRepository.findActiveGroupAssignmentSummaries(normalizedFirm, normalizedUser)
+                .stream()
+                .map(a -> new AdminDtos.DataGroupAssignmentDto(
+                        a.id(),
+                        a.targetType(),
+                        a.userId(),
+                        a.externalFirm(),
+                        a.dataGroupId(),
+                        a.dataGroupName(),
+                        parseSubsetJson(a.subsetItemIdsJson()),
+                        a.assignedByRole(),
+                        a.status(),
+                        a.makerId(),
+                        a.checkerId()
+                ))
                 .toList();
     }
 
@@ -524,33 +481,13 @@ public class FirmAndUserEntitlementService {
             throw AdminProblemException.badRequest("missing-data-group-id", "Field 'dataGroupId' is required");
         }
 
-        GroupMeta group = jdbcClient.sql("""
-                SELECT id, name, data_scope, is_reusable, target_firm_id, status, is_active
-                FROM mfe_data_groups
-                WHERE id = :id
-                """)
-                .param("id", request.dataGroupId().trim())
-                .query((rs, rowNum) -> {
-                    String rawScope = rs.getString("data_scope");
-                    return new GroupMeta(
-                            rs.getString("id"),
-                            rs.getString("name"),
-                            (rawScope == null || rawScope.isBlank())
-                                    ? DataGroupScope.ALL
-                                    : DataGroupScope.fromString(rawScope),
-                            rs.getBoolean("is_reusable"),
-                            rs.getString("target_firm_id"),
-                            rs.getString("status"),
-                            rs.getBoolean("is_active")
-                    );
-                })
-                .optional()
+        DataGroupSummary group = dataGroupRepository.findSummaryById(request.dataGroupId().trim())
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + request.dataGroupId() + "' was not found"
                 ));
 
-        if (!group.isActive() || !"ACTIVE".equals(group.status())) {
+        if (!group.active() || !"ACTIVE".equals(group.status())) {
             throw AdminProblemException.badRequest(
                     "data-group-not-approved",
                     "Only ACTIVE approved Data Groups can be assigned (current status: " + group.status() + ")"
@@ -604,34 +541,13 @@ public class FirmAndUserEntitlementService {
         }
 
         Instant now = Instant.now();
-        Integer exists = jdbcClient.sql("SELECT COUNT(*) FROM mfe_user_access_status WHERE user_id = :userId")
-                .param("userId", targetUser.loginId())
-                .query(Integer.class)
-                .single();
-
-        if (exists != null && exists > 0) {
-            jdbcClient.sql("""
-                    UPDATE mfe_user_access_status
-                    SET is_disabled = true,
-                        disabled_by = :disabledBy,
-                        disabled_at = :disabledAt
-                    WHERE user_id = :userId
-                    """)
-                    .param("disabledBy", caller.loginId())
-                    .param("disabledAt", Timestamp.from(now))
-                    .param("userId", targetUser.loginId())
-                    .update();
-        } else {
-            jdbcClient.sql("""
-                    INSERT INTO mfe_user_access_status (user_id, external_firm, is_disabled, disabled_by, disabled_at)
-                    VALUES (:userId, :firm, true, :disabledBy, :disabledAt)
-                    """)
-                    .param("userId", targetUser.loginId())
-                    .param("firm", targetUser.externalFirm())
-                    .param("disabledBy", caller.loginId())
-                    .param("disabledAt", Timestamp.from(now))
-                    .update();
-        }
+        userAccessStatusRepository.saveAndFlush(new UserAccessStatusEntity(
+                targetUser.loginId(),
+                targetUser.externalFirm(),
+                true,
+                caller.loginId(),
+                now
+        ));
 
         auditLogService.logAdminAction(
                 caller,
@@ -655,13 +571,14 @@ public class FirmAndUserEntitlementService {
     private AdminDtos.DataGroupAssignmentDto assignByGida(
             IasUserPrincipal caller,
             AdminDtos.DataGroupAssignmentRequest request,
-            GroupMeta group,
+            DataGroupSummary group,
             String targetType
     ) {
         String targetUserId = null;
         String targetFirmId;
+        DataGroupScope groupScope = DataGroupScope.fromString(group.normalizedDataScope());
 
-        String scopedFirmId = (!group.isReusable()
+        String scopedFirmId = (!group.reusable()
                 && group.targetFirmId() != null
                 && !group.targetFirmId().isBlank())
                 ? group.targetFirmId().trim()
@@ -682,10 +599,10 @@ public class FirmAndUserEntitlementService {
             }
             AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
                     regionEvaluationService.evaluatePolicyForFirm(targetFirmId);
-            if (!regionEvaluationService.isScopeCompatibleWithPolicy(group.dataScope(), firmPolicy)) {
+            if (!regionEvaluationService.isScopeCompatibleWithPolicy(groupScope, firmPolicy)) {
                 throw AdminProblemException.badRequest(
                         "data-group-scope-hidden-for-region",
-                        "Data Group '" + group.id() + "' (scope: " + group.dataScope().name()
+                        "Data Group '" + group.id() + "' (scope: " + groupScope.name()
                                 + ") cannot be assigned to firm '" + targetFirmId + "' in region '"
                                 + firmPolicy.region() + "' (visible types: " + firmPolicy.visibleStaticDataTypes() + ")"
                 );
@@ -707,10 +624,10 @@ public class FirmAndUserEntitlementService {
             }
             AdminDtos.DataGroupVisibilityPolicyDto userPolicy =
                     regionEvaluationService.evaluatePolicyForUser(user);
-            if (!regionEvaluationService.isScopeCompatibleWithPolicy(group.dataScope(), userPolicy)) {
+            if (!regionEvaluationService.isScopeCompatibleWithPolicy(groupScope, userPolicy)) {
                 throw AdminProblemException.badRequest(
                         "data-group-scope-hidden-for-region",
-                        "Data Group '" + group.id() + "' (scope: " + group.dataScope().name()
+                        "Data Group '" + group.id() + "' (scope: " + groupScope.name()
                                 + ") cannot be assigned to " + userPolicy.userType() + " user '" + targetUserId
                                 + "' in region '" + userPolicy.region()
                                 + "' (visible types: " + userPolicy.visibleStaticDataTypes() + ")"
@@ -721,19 +638,18 @@ public class FirmAndUserEntitlementService {
         }
 
         String assignmentId = "ASN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        jdbcClient.sql("""
-                INSERT INTO mfe_user_data_group_assignments
-                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, assigned_by_role, status, maker_id, checker_id)
-                VALUES
-                    (:id, :targetType, :userId, :externalFirm, :dataGroupId, NULL, 'MFE_ADMIN_GIDA', 'PENDING_APPROVAL', :makerId, NULL)
-                """)
-                .param("id", assignmentId)
-                .param("targetType", targetType)
-                .param("userId", targetUserId)
-                .param("externalFirm", targetFirmId)
-                .param("dataGroupId", group.id())
-                .param("makerId", caller.loginId())
-                .update();
+        dataGroupAssignmentRepository.saveAndFlush(new DataGroupAssignmentEntity(
+                assignmentId,
+                targetType,
+                targetUserId,
+                targetFirmId,
+                group.id(),
+                null,
+                "MFE_ADMIN_GIDA",
+                "PENDING_APPROVAL",
+                caller.loginId(),
+                null
+        ));
 
         auditLogService.logAdminAction(
                 caller,
@@ -768,7 +684,7 @@ public class FirmAndUserEntitlementService {
     private AdminDtos.DataGroupAssignmentDto assignSubsetByExtAdmin(
             IasUserPrincipal caller,
             AdminDtos.DataGroupAssignmentRequest request,
-            GroupMeta group
+            DataGroupSummary group
     ) {
         String callerFirm = caller.externalFirm();
         if (request.userId() == null || request.userId().isBlank()) {
@@ -787,20 +703,13 @@ public class FirmAndUserEntitlementService {
             );
         }
 
-        Integer firmHoldsGroup = jdbcClient.sql("""
-                SELECT COUNT(*)
-                FROM mfe_user_data_group_assignments
-                WHERE target_type = 'FIRM'
-                  AND external_firm = :firmId
-                  AND data_group_id = :dataGroupId
-                  AND status = 'ACTIVE'
-                """)
-                .param("firmId", callerFirm)
-                .param("dataGroupId", group.id())
-                .query(Integer.class)
-                .single();
-
-        if (firmHoldsGroup == null || firmHoldsGroup == 0) {
+        boolean firmHoldsGroup = dataGroupAssignmentRepository.existsByTargetTypeAndExternalFirmAndDataGroupIdAndStatus(
+                "FIRM",
+                callerFirm,
+                group.id(),
+                "ACTIVE"
+        );
+        if (!firmHoldsGroup) {
             throw AdminProblemException.forbidden(
                     "data-group-not-assigned-to-firm",
                     "Data Group '" + group.id() + "' is not assigned to firm '" + callerFirm + "'"
@@ -811,18 +720,9 @@ public class FirmAndUserEntitlementService {
                 regionEvaluationService.evaluatePolicyForFirm(callerFirm);
 
         Map<String, String> itemTypeByStaticId = new LinkedHashMap<>();
-        jdbcClient.sql("""
-                SELECT static_data_id, static_data_type
-                FROM mfe_data_group_items
-                WHERE data_group_id = :dataGroupId
-                """)
-                .param("dataGroupId", group.id())
-                .query((rs, rowNum) -> Map.entry(
-                        rs.getString("static_data_id"),
-                        rs.getString("static_data_type")
-                ))
-                .list()
-                .forEach(e -> itemTypeByStaticId.put(e.getKey(), e.getValue()));
+        for (DataGroupItemRepository.GroupItemSummary item : dataGroupItemRepository.findSummariesByDataGroupId(group.id())) {
+            itemTypeByStaticId.put(item.staticDataId(), item.staticDataType());
+        }
 
         List<String> subsetIds = request.subsetItemIds() == null
                 ? itemTypeByStaticId.entrySet().stream()
@@ -862,33 +762,26 @@ public class FirmAndUserEntitlementService {
         String subsetJson = objectMapper.writeValueAsString(subsetIds);
 
         if (immediate) {
-            jdbcClient.sql("""
-                    DELETE FROM mfe_user_data_group_assignments
-                    WHERE target_type = 'USER'
-                      AND user_id = :userId
-                      AND data_group_id = :dataGroupId
-                    """)
-                    .param("userId", targetUser.loginId())
-                    .param("dataGroupId", group.id())
-                    .update();
+            dataGroupAssignmentRepository.deleteByTargetTypeAndUserIdAndDataGroupId(
+                    "USER",
+                    targetUser.loginId(),
+                    group.id()
+            );
         }
 
         String assignmentId = "ASN-SUB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        jdbcClient.sql("""
-                INSERT INTO mfe_user_data_group_assignments
-                    (id, target_type, user_id, external_firm, data_group_id, subset_item_ids_json, assigned_by_role, status, maker_id, checker_id)
-                VALUES
-                    (:id, 'USER', :userId, :firmId, :dataGroupId, :subsetJson, 'MFE_ADMIN_EXT', :status, :makerId, :checkerId)
-                """)
-                .param("id", assignmentId)
-                .param("userId", targetUser.loginId())
-                .param("firmId", callerFirm)
-                .param("dataGroupId", group.id())
-                .param("subsetJson", subsetJson)
-                .param("status", status)
-                .param("makerId", caller.loginId())
-                .param("checkerId", checkerId)
-                .update();
+        dataGroupAssignmentRepository.saveAndFlush(new DataGroupAssignmentEntity(
+                assignmentId,
+                "USER",
+                targetUser.loginId(),
+                callerFirm,
+                group.id(),
+                subsetJson,
+                "MFE_ADMIN_EXT",
+                status,
+                caller.loginId(),
+                checkerId
+        ));
 
         auditLogService.logAdminAction(
                 caller,
@@ -927,72 +820,41 @@ public class FirmAndUserEntitlementService {
             Map<String, String> defIdByCode
     ) {
         Set<String> requestedSet = new LinkedHashSet<>(requestedCodes);
-        List<UserEntitlementRow> existingRows = jdbcClient.sql("""
-                SELECT ue.entitlement_id, ed.code, ue.status
-                FROM user_entitlements ue
-                JOIN entitlement_definitions ed ON ed.entitlement_id = ue.entitlement_id
-                WHERE ue.user_id = :userId
-                """)
-                .param("userId", userId)
-                .query((rs, rowNum) -> new UserEntitlementRow(
-                        rs.getString("entitlement_id"),
-                        rs.getString("code"),
-                        rs.getString("status")
-                ))
-                .list();
+        List<UserEntitlementSummary> existingRows = userEntitlementRepository.findSummariesByUserId(userId);
 
-        Map<String, UserEntitlementRow> existingByCode = new LinkedHashMap<>();
-        for (UserEntitlementRow r : existingRows) {
+        Map<String, UserEntitlementSummary> existingByCode = new LinkedHashMap<>();
+        for (UserEntitlementSummary r : existingRows) {
             existingByCode.put(r.code(), r);
         }
 
-        for (UserEntitlementRow existing : existingRows) {
+        for (UserEntitlementSummary existing : existingRows) {
             if (!requestedSet.contains(existing.code())) {
                 if ("PENDING_APPROVAL".equals(existing.status())) {
-                    jdbcClient.sql("DELETE FROM user_entitlements WHERE user_id = :userId AND entitlement_id = :entId")
-                            .param("userId", userId)
-                            .param("entId", existing.entitlementId())
-                            .update();
+                    userEntitlementRepository.deleteByUserIdAndEntitlementId(userId, existing.entitlementId());
                 } else if ("ACTIVE".equals(existing.status())) {
-                    jdbcClient.sql("""
-                            UPDATE user_entitlements
-                            SET status = 'PENDING_REVOKE',
-                                maker_id = :makerId,
-                                checker_id = NULL
-                            WHERE user_id = :userId AND entitlement_id = :entId
-                            """)
-                            .param("makerId", makerId)
-                            .param("userId", userId)
-                            .param("entId", existing.entitlementId())
-                            .update();
+                    userEntitlementRepository.stagePendingRevoke(userId, existing.entitlementId(), makerId);
                 }
             }
         }
 
+        List<UserEntitlementEntity> toInsert = new ArrayList<>();
         for (String code : requestedSet) {
-            UserEntitlementRow existing = existingByCode.get(code);
+            UserEntitlementSummary existing = existingByCode.get(code);
             if (existing == null) {
-                jdbcClient.sql("""
-                        INSERT INTO user_entitlements
-                            (user_id, firm_id, entitlement_id, status, maker_id, checker_id)
-                        VALUES
-                            (:userId, :firmId, :entId, 'PENDING_APPROVAL', :makerId, NULL)
-                        """)
-                        .param("userId", userId)
-                        .param("firmId", firmId)
-                        .param("entId", defIdByCode.get(code))
-                        .param("makerId", makerId)
-                        .update();
+                toInsert.add(new UserEntitlementEntity(
+                        userId,
+                        firmId,
+                        defIdByCode.get(code),
+                        "PENDING_APPROVAL",
+                        makerId,
+                        null
+                ));
             } else if ("PENDING_REVOKE".equals(existing.status())) {
-                jdbcClient.sql("""
-                        UPDATE user_entitlements
-                        SET status = 'ACTIVE'
-                        WHERE user_id = :userId AND entitlement_id = :entId
-                        """)
-                        .param("userId", userId)
-                        .param("entId", existing.entitlementId())
-                        .update();
+                userEntitlementRepository.updateStatusById(userId, existing.entitlementId(), "ACTIVE");
             }
+        }
+        if (!toInsert.isEmpty()) {
+            userEntitlementRepository.saveAllAndFlush(toInsert);
         }
     }
 
@@ -1021,63 +883,20 @@ public class FirmAndUserEntitlementService {
     }
 
     public List<String> loadEffectiveFirmEntitlementCodes(String firmId) {
-        return jdbcClient.sql("""
-                SELECT ed.code
-                FROM firm_entitlements fe
-                JOIN entitlement_definitions ed ON ed.entitlement_id = fe.entitlement_id
-                WHERE fe.firm_id = :firmId
-                  AND ((fe.status = 'ACTIVE' AND fe.is_active = true)
-                       OR (fe.status = 'PENDING_APPROVAL' AND fe.is_active = false))
-                ORDER BY ed.code
-                """)
-                .param("firmId", firmId)
-                .query(String.class)
-                .list();
+        return firmEntitlementRepository.findEffectiveEntitlementCodes(firmId);
     }
 
     public AdminDtos.FirmSummaryDto loadFirmOrThrow(String firmId) {
-        return jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
-                FROM firm_settings
-                WHERE firm_id = :firmId
-                """)
-                .param("firmId", firmId)
-                .query((rs, rowNum) -> {
-                    Timestamp ts = rs.getTimestamp("updated_at");
-                    String firmName = rs.getString("firm_name");
-                    String legalEntityCode = rs.getString("legal_entity_code");
-                    String derivedRegion = regionEvaluationService.deriveRegionFromLegalEntity(
-                            legalEntityCode,
-                            rs.getString("region")
-                    );
-                    return new AdminDtos.FirmSummaryDto(
-                            rs.getString("firm_id"),
-                            firmName,
-                            firmName,
-                            derivedRegion,
-                            legalEntityCode,
-                            rs.getString("eems_group"),
-                            rs.getBoolean("maker_checker_enabled"),
-                            rs.getBoolean("is_active"),
-                            rs.getString("updated_by"),
-                            ts != null ? ts.toInstant() : null
-                    );
-                })
-                .optional()
+        return firmSettingsRepository.findById(firmId)
+                .map(regionEvaluationService::toFirmSummaryDto)
                 .orElseThrow(() -> AdminProblemException.notFound("firm-not-found", "Firm '" + firmId + "' was not found"));
     }
 
     private Map<String, String> loadActiveEntitlementIdByCode() {
         Map<String, String> map = new LinkedHashMap<>();
-        jdbcClient.sql("""
-                SELECT ed.code, ed.entitlement_id
-                FROM entitlement_definitions ed
-                JOIN workflows w ON w.workflow_id = ed.workflow_id
-                WHERE ed.is_active = true AND w.is_active = true
-                """)
-                .query((rs, rowNum) -> Map.entry(rs.getString("code"), rs.getString("entitlement_id")))
-                .list()
-                .forEach(e -> map.put(e.getKey(), e.getValue()));
+        for (EntitlementDefinitionEntity ed : entitlementDefinitionRepository.findAllActiveWithActiveWorkflow()) {
+            map.put(ed.getCode(), ed.getEntitlementId());
+        }
         return map;
     }
 
@@ -1140,32 +959,5 @@ public class FirmAndUserEntitlementService {
                     "Only MFE_ADMIN_GIDA is authorized for firm settings and firm entitlement ceiling administration"
             );
         }
-    }
-
-    private record FirmEntitlementRow(
-            String entitlementId,
-            String code,
-            boolean isActive,
-            String status,
-            String makerId
-    ) {
-    }
-
-    private record UserEntitlementRow(
-            String entitlementId,
-            String code,
-            String status
-    ) {
-    }
-
-    private record GroupMeta(
-            String id,
-            String name,
-            DataGroupScope dataScope,
-            boolean isReusable,
-            String targetFirmId,
-            String status,
-            boolean isActive
-    ) {
     }
 }

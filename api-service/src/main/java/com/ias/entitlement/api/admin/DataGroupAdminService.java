@@ -1,11 +1,18 @@
 package com.ias.entitlement.api.admin;
 
+import com.ias.entitlement.api.entity.DataGroupEntity;
+import com.ias.entitlement.api.entity.FirmSettingsEntity;
+import com.ias.entitlement.api.repository.DataGroupAssignmentRepository;
+import com.ias.entitlement.api.repository.DataGroupItemRepository;
+import com.ias.entitlement.api.repository.DataGroupRepository;
+import com.ias.entitlement.api.repository.DataGroupRepository.DataGroupSummary;
+import com.ias.entitlement.api.repository.FirmSettingsRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,18 +36,27 @@ public class DataGroupAdminService {
     public static final int MIN_SEARCH_QUERY_LENGTH = 3;
     public static final int MAX_SEARCH_RESULTS = 50;
 
-    private final JdbcClient jdbcClient;
+    private final DataGroupRepository dataGroupRepository;
+    private final DataGroupItemRepository dataGroupItemRepository;
+    private final DataGroupAssignmentRepository dataGroupAssignmentRepository;
+    private final FirmSettingsRepository firmSettingsRepository;
     private final StaticDataProvider staticDataProvider;
     private final AuditLogService auditLogService;
     private final RegionEvaluationService regionEvaluationService;
 
     public DataGroupAdminService(
-            JdbcClient jdbcClient,
+            DataGroupRepository dataGroupRepository,
+            DataGroupItemRepository dataGroupItemRepository,
+            DataGroupAssignmentRepository dataGroupAssignmentRepository,
+            FirmSettingsRepository firmSettingsRepository,
             StaticDataProvider staticDataProvider,
             AuditLogService auditLogService,
             RegionEvaluationService regionEvaluationService
     ) {
-        this.jdbcClient = jdbcClient;
+        this.dataGroupRepository = dataGroupRepository;
+        this.dataGroupItemRepository = dataGroupItemRepository;
+        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
+        this.firmSettingsRepository = firmSettingsRepository;
         this.staticDataProvider = staticDataProvider;
         this.auditLogService = auditLogService;
         this.regionEvaluationService = regionEvaluationService;
@@ -80,26 +96,17 @@ public class DataGroupAdminService {
                     .toList();
         }
 
-        List<DbDataGroupRow> rows = jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name,
-                       data_scope, is_reusable, target_firm_id,
-                       status, is_active, maker_id, checker_id
-                FROM mfe_data_groups
-                WHERE is_active = true
-                  AND status IN ('ACTIVE', 'PENDING_APPROVAL')
-                ORDER BY group_code, version
-                """)
-                .query(this::mapGroupRow)
-                .list();
+        List<DataGroupSummary> rows = dataGroupRepository.findActiveSummariesByStatusIn(
+                List.of("ACTIVE", "PENDING_APPROVAL")
+        );
 
-        Map<String, DbDataGroupRow> pendingChildByParentId = new LinkedHashMap<>();
-        List<DbDataGroupRow> primaryRows = new ArrayList<>();
+        Map<String, DataGroupSummary> pendingChildByParentId = new LinkedHashMap<>();
+        List<DataGroupSummary> primaryRows = new ArrayList<>();
 
-        for (DbDataGroupRow row : rows) {
+        for (DataGroupSummary row : rows) {
             if ("PENDING_APPROVAL".equals(row.status()) && row.parentGroupId() != null) {
                 pendingChildByParentId.put(row.parentGroupId(), row);
             } else if ("MFE_ADMIN_GIDA".equals(callerRole)) {
-                // GIDA assigns only approved (ACTIVE) Data Groups
                 if ("ACTIVE".equals(row.status())) {
                     primaryRows.add(row);
                 }
@@ -108,8 +115,18 @@ public class DataGroupAdminService {
             }
         }
 
+        Set<String> allGroupIds = new LinkedHashSet<>();
+        for (DataGroupSummary row : primaryRows) {
+            allGroupIds.add(row.id());
+            DataGroupSummary child = pendingChildByParentId.get(row.id());
+            if (child != null) {
+                allGroupIds.add(child.id());
+            }
+        }
+        Map<String, List<AdminDtos.DataGroupItemDto>> itemsByGroupId = loadResolvedItemsBatch(allGroupIds);
+
         var stream = primaryRows.stream()
-                .map(row -> toDto(row, pendingChildByParentId.get(row.id())))
+                .map(row -> toDto(row, pendingChildByParentId.get(row.id()), itemsByGroupId))
                 .filter(dto -> normalizedStaticDataType == null
                         || containsStaticDataType(dto, normalizedStaticDataType));
 
@@ -123,9 +140,13 @@ public class DataGroupAdminService {
     }
 
     public Optional<AdminDtos.DataGroupDto> findById(String id) {
-        return findRowById(id).map(row -> {
-            Optional<DbDataGroupRow> childOpt = findPendingChildDraft(row.id());
-            return toDto(row, childOpt.orElse(null));
+        return dataGroupRepository.findSummaryById(id).map(row -> {
+            Optional<DataGroupSummary> childOpt = dataGroupRepository.findPendingChildSummary(row.id());
+            Set<String> groupIds = new LinkedHashSet<>();
+            groupIds.add(row.id());
+            childOpt.ifPresent(c -> groupIds.add(c.id()));
+            Map<String, List<AdminDtos.DataGroupItemDto>> itemsByGroupId = loadResolvedItemsBatch(groupIds);
+            return toDto(row, childOpt.orElse(null), itemsByGroupId);
         });
     }
 
@@ -138,27 +159,22 @@ public class DataGroupAdminService {
         ValidatedInput input = validateUpsertInput(request, null, false);
 
         String baseCode = generateUniqueGroupCode();
-
-        jdbcClient.sql("""
-                INSERT INTO mfe_data_groups
-                    (id, group_code, version, parent_group_id, name,
-                     data_scope, is_reusable, target_firm_id,
-                     status, is_active, maker_id, checker_id)
-                VALUES
-                    (:id, :groupCode, 1, NULL, :name,
-                     :dataScope, :isReusable, :targetFirmId,
-                     'PENDING_APPROVAL', true, :makerId, NULL)
-                """)
-                .param("id", baseCode)
-                .param("groupCode", baseCode)
-                .param("name", input.name())
-                .param("dataScope", input.dataScope().name())
-                .param("isReusable", input.isReusable())
-                .param("targetFirmId", input.targetFirmId())
-                .param("makerId", caller.loginId())
-                .update();
-
-        insertGroupItems(baseCode, input.items());
+        DataGroupEntity entity = new DataGroupEntity(
+                baseCode,
+                baseCode,
+                1,
+                null,
+                input.name(),
+                input.dataScope().name(),
+                input.isReusable(),
+                input.targetFirmId(),
+                "PENDING_APPROVAL",
+                true,
+                caller.loginId(),
+                null
+        );
+        populateGroupItems(entity, input.items());
+        dataGroupRepository.saveAndFlush(entity);
 
         auditLogService.logAdminAction(
                 caller,
@@ -185,37 +201,21 @@ public class DataGroupAdminService {
             AdminDtos.DataGroupUpsertRequest request
     ) {
         requireBizAdmin(caller);
-        DbDataGroupRow existing = findRowById(id)
-                .filter(DbDataGroupRow::isActive)
+        DataGroupSummary existing = dataGroupRepository.findSummaryById(id)
+                .filter(DataGroupSummary::active)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Active Data Group '" + id + "' was not found"
                 ));
 
-        DataGroupScope existingScope = DataGroupScope.fromString(existing.dataScope());
+        DataGroupScope existingScope = DataGroupScope.fromString(existing.normalizedDataScope());
         boolean scopeLocked = existing.isScopeLocked();
         ValidatedInput input = validateUpsertInput(request, existingScope, scopeLocked);
 
         if ("PENDING_APPROVAL".equals(existing.status())) {
-            // Direct update to an unapproved draft (v1 allows scope change; vN+1 keeps locked scope)
-            jdbcClient.sql("""
-                    UPDATE mfe_data_groups
-                    SET name = :name,
-                        data_scope = :dataScope,
-                        is_reusable = :isReusable,
-                        target_firm_id = :targetFirmId,
-                        maker_id = :makerId
-                    WHERE id = :id
-                    """)
-                    .param("name", input.name())
-                    .param("dataScope", input.dataScope().name())
-                    .param("isReusable", input.isReusable())
-                    .param("targetFirmId", input.targetFirmId())
-                    .param("makerId", caller.loginId())
-                    .param("id", existing.id())
-                    .update();
-
-            replaceGroupItems(existing.id(), input.items());
+            DataGroupEntity draftEntity = dataGroupRepository.findById(existing.id()).orElseThrow();
+            applyDraftUpdates(draftEntity, input, caller.loginId());
+            dataGroupRepository.saveAndFlush(draftEntity);
 
             auditLogService.logAdminAction(
                     caller,
@@ -241,62 +241,40 @@ public class DataGroupAdminService {
             );
         }
 
-        // Editing an ACTIVE Data Group (vN): keep vN untouched & ACTIVE while creating/updating vN+1 draft
-        Optional<DbDataGroupRow> existingDraftOpt = findPendingChildDraft(existing.id());
+        Optional<DataGroupSummary> existingDraftOpt = dataGroupRepository.findPendingChildSummary(existing.id());
         String draftId;
         int draftVersion;
 
         if (existingDraftOpt.isPresent()) {
-            DbDataGroupRow draft = existingDraftOpt.get();
+            DataGroupSummary draft = existingDraftOpt.get();
             draftId = draft.id();
             draftVersion = draft.version();
-            jdbcClient.sql("""
-                    UPDATE mfe_data_groups
-                    SET name = :name,
-                        data_scope = :dataScope,
-                        is_reusable = :isReusable,
-                        target_firm_id = :targetFirmId,
-                        maker_id = :makerId
-                    WHERE id = :id
-                    """)
-                    .param("name", input.name())
-                    .param("dataScope", input.dataScope().name())
-                    .param("isReusable", input.isReusable())
-                    .param("targetFirmId", input.targetFirmId())
-                    .param("makerId", caller.loginId())
-                    .param("id", draftId)
-                    .update();
-
-            replaceGroupItems(draftId, input.items());
+            DataGroupEntity draftEntity = dataGroupRepository.findById(draftId).orElseThrow();
+            applyDraftUpdates(draftEntity, input, caller.loginId());
+            dataGroupRepository.saveAndFlush(draftEntity);
         } else {
-            draftVersion = nextVersionForGroupCode(existing.groupCode());
+            draftVersion = dataGroupRepository.findMaxVersionByGroupCode(existing.groupCode()) + 1;
             String candidateId = existing.groupCode() + "_V" + draftVersion;
-            draftId = findRowById(candidateId).isPresent()
+            draftId = dataGroupRepository.existsById(candidateId)
                     ? candidateId + "_" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT)
                     : candidateId;
 
-            jdbcClient.sql("""
-                    INSERT INTO mfe_data_groups
-                        (id, group_code, version, parent_group_id, name,
-                         data_scope, is_reusable, target_firm_id,
-                         status, is_active, maker_id, checker_id)
-                    VALUES
-                        (:id, :groupCode, :version, :parentGroupId, :name,
-                         :dataScope, :isReusable, :targetFirmId,
-                         'PENDING_APPROVAL', true, :makerId, NULL)
-                    """)
-                    .param("id", draftId)
-                    .param("groupCode", existing.groupCode())
-                    .param("version", draftVersion)
-                    .param("parentGroupId", existing.id())
-                    .param("name", input.name())
-                    .param("dataScope", input.dataScope().name())
-                    .param("isReusable", input.isReusable())
-                    .param("targetFirmId", input.targetFirmId())
-                    .param("makerId", caller.loginId())
-                    .update();
-
-            insertGroupItems(draftId, input.items());
+            DataGroupEntity draftEntity = new DataGroupEntity(
+                    draftId,
+                    existing.groupCode(),
+                    draftVersion,
+                    existing.id(),
+                    input.name(),
+                    input.dataScope().name(),
+                    input.isReusable(),
+                    input.targetFirmId(),
+                    "PENDING_APPROVAL",
+                    true,
+                    caller.loginId(),
+                    null
+            );
+            populateGroupItems(draftEntity, input.items());
+            dataGroupRepository.saveAndFlush(draftEntity);
         }
 
         auditLogService.logAdminAction(
@@ -321,7 +299,7 @@ public class DataGroupAdminService {
     @Transactional
     public void deleteDataGroup(IasUserPrincipal caller, String id) {
         requireBizAdmin(caller);
-        DbDataGroupRow row = findRowById(id)
+        DataGroupSummary row = dataGroupRepository.findSummaryById(id)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + id + "' was not found"
@@ -335,12 +313,9 @@ public class DataGroupAdminService {
             );
         }
 
-        jdbcClient.sql("DELETE FROM mfe_data_group_items WHERE data_group_id = :id")
-                .param("id", id)
-                .update();
-        jdbcClient.sql("DELETE FROM mfe_data_groups WHERE id = :id")
-                .param("id", id)
-                .update();
+        DataGroupEntity entity = dataGroupRepository.findById(id).orElseThrow();
+        dataGroupRepository.delete(entity);
+        dataGroupRepository.flush();
 
         auditLogService.logAdminAction(
                 caller,
@@ -354,19 +329,13 @@ public class DataGroupAdminService {
     @Transactional
     public AdminDtos.DataGroupDto deactivateDataGroup(IasUserPrincipal caller, String id) {
         requireBizAdmin(caller);
-        DbDataGroupRow row = findRowById(id)
+        DataGroupSummary row = dataGroupRepository.findSummaryById(id)
                 .orElseThrow(() -> AdminProblemException.notFound(
                         "data-group-not-found",
                         "Data Group '" + id + "' was not found"
                 ));
 
-        jdbcClient.sql("""
-                UPDATE mfe_data_groups
-                SET is_active = false
-                WHERE id = :id OR (parent_group_id = :id AND status = 'PENDING_APPROVAL')
-                """)
-                .param("id", id)
-                .update();
+        dataGroupRepository.deactivateGroupAndPendingDrafts(id);
 
         auditLogService.logAdminAction(
                 caller,
@@ -380,28 +349,21 @@ public class DataGroupAdminService {
     }
 
     public List<AdminDtos.DataGroupItemDto> loadResolvedItems(String dataGroupId) {
-        List<RawGroupItemRow> rawRows = jdbcClient.sql("""
-                SELECT id, static_data_type, static_data_id
-                FROM mfe_data_group_items
-                WHERE data_group_id = :dataGroupId
-                ORDER BY static_data_type, static_data_id
-                """)
-                .param("dataGroupId", dataGroupId)
-                .query((rs, rowNum) -> new RawGroupItemRow(
-                        rs.getString("id"),
-                        rs.getString("static_data_type"),
-                        rs.getString("static_data_id")
-                ))
-                .list();
+        return loadResolvedItemsBatch(List.of(dataGroupId)).getOrDefault(dataGroupId, List.of());
+    }
 
+    public Map<String, List<AdminDtos.DataGroupItemDto>> loadResolvedItemsBatch(Collection<String> dataGroupIds) {
+        if (dataGroupIds == null || dataGroupIds.isEmpty()) {
+            return Map.of();
+        }
+        List<DataGroupItemRepository.GroupItemSummary> rawRows =
+                dataGroupItemRepository.findSummariesByDataGroupIdIn(dataGroupIds);
         if (rawRows.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
 
-        // Batch-resolve per entity type so future Reference Data clients call each entity endpoint once
-        // and IDs never collide across PRODUCT / ISSUING_AGENCY / DEALER.
         Map<String, Set<String>> idsByType = new LinkedHashMap<>();
-        for (RawGroupItemRow row : rawRows) {
+        for (DataGroupItemRepository.GroupItemSummary row : rawRows) {
             idsByType.computeIfAbsent(row.staticDataType(), ignored -> new LinkedHashSet<>())
                     .add(row.staticDataId());
         }
@@ -414,21 +376,22 @@ public class DataGroupAdminService {
             );
         }
 
-        List<AdminDtos.DataGroupItemDto> resolved = new ArrayList<>(rawRows.size());
-        for (RawGroupItemRow row : rawRows) {
+        Map<String, List<AdminDtos.DataGroupItemDto>> byGroup = new LinkedHashMap<>();
+        for (DataGroupItemRepository.GroupItemSummary row : rawRows) {
             AdminDtos.StaticDataItemDto meta = resolvedByType
                     .getOrDefault(row.staticDataType(), Map.of())
                     .get(row.staticDataId());
-            resolved.add(new AdminDtos.DataGroupItemDto(
-                    row.id(),
-                    row.staticDataType(),
-                    row.staticDataId(),
-                    meta != null ? meta.code() : row.staticDataId(),
-                    meta != null ? meta.name() : row.staticDataId(),
-                    meta != null ? meta.region() : null
-            ));
+            byGroup.computeIfAbsent(row.dataGroupId(), ignored -> new ArrayList<>())
+                    .add(new AdminDtos.DataGroupItemDto(
+                            row.id(),
+                            row.staticDataType(),
+                            row.staticDataId(),
+                            meta != null ? meta.code() : row.staticDataId(),
+                            meta != null ? meta.name() : row.staticDataId(),
+                            meta != null ? meta.region() : null
+                    ));
         }
-        return resolved;
+        return byGroup;
     }
 
     public static List<String> resolveStaticDataTypes(List<AdminDtos.DataGroupItemDto> items) {
@@ -458,25 +421,12 @@ public class DataGroupAdminService {
         if (externalFirm == null || externalFirm.isBlank()) {
             return List.of();
         }
-        List<DbDataGroupRow> rows = jdbcClient.sql("""
-                SELECT DISTINCT g.id, g.group_code, g.version, g.parent_group_id, g.name,
-                       g.data_scope, g.is_reusable, g.target_firm_id,
-                       g.status, g.is_active, g.maker_id, g.checker_id
-                FROM mfe_user_data_group_assignments a
-                JOIN mfe_data_groups g ON g.id = a.data_group_id
-                WHERE a.target_type = 'FIRM'
-                  AND a.external_firm = :firmId
-                  AND a.status = 'ACTIVE'
-                  AND g.status = 'ACTIVE'
-                  AND g.is_active = true
-                ORDER BY g.name
-                """)
-                .param("firmId", externalFirm)
-                .query(this::mapGroupRow)
-                .list();
+        List<DataGroupSummary> rows = dataGroupAssignmentRepository.findFirmAssignedGroupSummaries(externalFirm);
+        List<String> groupIds = rows.stream().map(DataGroupSummary::id).toList();
+        Map<String, List<AdminDtos.DataGroupItemDto>> itemsByGroupId = loadResolvedItemsBatch(groupIds);
 
         return rows.stream()
-                .map(r -> toDto(r, null))
+                .map(r -> toDto(r, null, itemsByGroupId))
                 .filter(dto -> staticDataTypeFilter == null
                         || containsStaticDataType(dto, staticDataTypeFilter))
                 .toList();
@@ -493,20 +443,24 @@ public class DataGroupAdminService {
                 && draft.staticDataTypes().stream().anyMatch(t -> staticDataType.equalsIgnoreCase(t));
     }
 
-    private AdminDtos.DataGroupDto toDto(DbDataGroupRow row, DbDataGroupRow pendingChild) {
-        List<AdminDtos.DataGroupItemDto> items = loadResolvedItems(row.id());
+    private AdminDtos.DataGroupDto toDto(
+            DataGroupSummary row,
+            DataGroupSummary pendingChild,
+            Map<String, List<AdminDtos.DataGroupItemDto>> itemsByGroupId
+    ) {
+        List<AdminDtos.DataGroupItemDto> items = itemsByGroupId.getOrDefault(row.id(), List.of());
         List<String> staticDataTypes = resolveStaticDataTypes(items);
         AdminDtos.PendingDraftSummaryDto pendingSummary = null;
         if (pendingChild != null) {
-            List<AdminDtos.DataGroupItemDto> draftItems = loadResolvedItems(pendingChild.id());
+            List<AdminDtos.DataGroupItemDto> draftItems = itemsByGroupId.getOrDefault(pendingChild.id(), List.of());
             pendingSummary = new AdminDtos.PendingDraftSummaryDto(
                     pendingChild.id(),
                     pendingChild.version(),
                     pendingChild.name(),
-                    pendingChild.dataScope(),
+                    pendingChild.normalizedDataScope(),
                     pendingChild.isScopeLocked(),
                     resolveStaticDataTypes(draftItems),
-                    pendingChild.isReusable(),
+                    pendingChild.reusable(),
                     pendingChild.targetFirmId(),
                     pendingChild.makerId(),
                     draftItems
@@ -518,13 +472,13 @@ public class DataGroupAdminService {
                 row.version(),
                 row.parentGroupId(),
                 row.name(),
-                row.dataScope(),
+                row.normalizedDataScope(),
                 row.isScopeLocked(),
                 staticDataTypes,
-                row.isReusable(),
+                row.reusable(),
                 row.targetFirmId(),
                 row.status(),
-                row.isActive(),
+                row.active(),
                 row.makerId(),
                 row.checkerId(),
                 items,
@@ -533,71 +487,30 @@ public class DataGroupAdminService {
         );
     }
 
-    private Optional<DbDataGroupRow> findRowById(String id) {
-        return jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name,
-                       data_scope, is_reusable, target_firm_id,
-                       status, is_active, maker_id, checker_id
-                FROM mfe_data_groups
-                WHERE id = :id
-                """)
-                .param("id", id)
-                .query(this::mapGroupRow)
-                .optional();
-    }
-
-    private Optional<DbDataGroupRow> findPendingChildDraft(String parentId) {
-        return jdbcClient.sql("""
-                SELECT id, group_code, version, parent_group_id, name,
-                       data_scope, is_reusable, target_firm_id,
-                       status, is_active, maker_id, checker_id
-                FROM mfe_data_groups
-                WHERE parent_group_id = :parentId
-                  AND status = 'PENDING_APPROVAL'
-                  AND is_active = true
-                """)
-                .param("parentId", parentId)
-                .query(this::mapGroupRow)
-                .optional();
-    }
-
-    private int nextVersionForGroupCode(String groupCode) {
-        Integer maxVer = jdbcClient.sql("SELECT MAX(version) FROM mfe_data_groups WHERE group_code = :groupCode")
-                .param("groupCode", groupCode)
-                .query(Integer.class)
-                .optional()
-                .orElse(1);
-        return (maxVer == null ? 1 : maxVer) + 1;
-    }
-
     private String generateUniqueGroupCode() {
         for (int attempt = 0; attempt < 5; attempt++) {
             String candidate = "DG_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-            if (findRowById(candidate).isEmpty()) {
+            if (!dataGroupRepository.existsById(candidate)) {
                 return candidate;
             }
         }
         return "DG_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
-    private void replaceGroupItems(String dataGroupId, List<AdminDtos.DataGroupItemInput> items) {
-        jdbcClient.sql("DELETE FROM mfe_data_group_items WHERE data_group_id = :id")
-                .param("id", dataGroupId)
-                .update();
-        insertGroupItems(dataGroupId, items);
+    private static void applyDraftUpdates(DataGroupEntity entity, ValidatedInput input, String makerId) {
+        entity.setName(input.name());
+        entity.setDataScope(input.dataScope().name());
+        entity.setReusable(input.isReusable());
+        entity.setTargetFirmId(input.targetFirmId());
+        entity.setMakerId(makerId);
+        entity.clearItems();
+        populateGroupItems(entity, input.items());
     }
 
-    private void insertGroupItems(String dataGroupId, List<AdminDtos.DataGroupItemInput> items) {
+    private static void populateGroupItems(DataGroupEntity entity, List<AdminDtos.DataGroupItemInput> items) {
         for (AdminDtos.DataGroupItemInput item : items) {
-            jdbcClient.sql("""
-                    INSERT INTO mfe_data_group_items (id, data_group_id, static_data_type, static_data_id)
-                    VALUES (:id, :dataGroupId, :type, :staticDataId)
-                    """)
-                    .param("id", "DGI-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase(Locale.ROOT))
-                    .param("dataGroupId", dataGroupId)
-                    .param("type", item.staticDataType())
-                    .param("staticDataId", item.staticDataId())
-                    .update();
+            String itemId = "DGI-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase(Locale.ROOT);
+            entity.addItem(itemId, item.staticDataType(), item.staticDataId());
         }
     }
 
@@ -680,15 +593,8 @@ public class DataGroupAdminService {
         boolean isReusable = true;
 
         if (!rawTargetFirm.isEmpty()) {
-            String resolvedFirmId = jdbcClient.sql("""
-                    SELECT firm_id
-                    FROM firm_settings
-                    WHERE LOWER(firm_id) = LOWER(:firmId)
-                      AND is_active = true
-                    """)
-                    .param("firmId", rawTargetFirm)
-                    .query(String.class)
-                    .optional()
+            String resolvedFirmId = firmSettingsRepository.findByFirmIdIgnoreCaseAndActiveTrue(rawTargetFirm)
+                    .map(FirmSettingsEntity::getFirmId)
                     .orElseThrow(() -> AdminProblemException.badRequest(
                             "unknown-target-firm",
                             "Target Client firm '" + rawTargetFirm + "' does not exist or is inactive"
@@ -792,56 +698,12 @@ public class DataGroupAdminService {
         return value != null && value.toLowerCase(Locale.ROOT).contains(needleLower);
     }
 
-    DbDataGroupRow mapGroupRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-        String rawScope = rs.getString("data_scope");
-        return new DbDataGroupRow(
-                rs.getString("id"),
-                rs.getString("group_code"),
-                rs.getInt("version"),
-                rs.getString("parent_group_id"),
-                rs.getString("name"),
-                (rawScope == null || rawScope.isBlank()) ? DataGroupScope.ALL.name() : rawScope,
-                rs.getBoolean("is_reusable"),
-                rs.getString("target_firm_id"),
-                rs.getString("status"),
-                rs.getBoolean("is_active"),
-                rs.getString("maker_id"),
-                rs.getString("checker_id")
-        );
-    }
-
-    record DbDataGroupRow(
-            String id,
-            String groupCode,
-            int version,
-            String parentGroupId,
-            String name,
-            String dataScope,
-            boolean isReusable,
-            String targetFirmId,
-            String status,
-            boolean isActive,
-            String makerId,
-            String checkerId
-    ) {
-        boolean isScopeLocked() {
-            return !"PENDING_APPROVAL".equals(status) || parentGroupId != null;
-        }
-    }
-
     private record ValidatedInput(
             String name,
             DataGroupScope dataScope,
             boolean isReusable,
             String targetFirmId,
             List<AdminDtos.DataGroupItemInput> items
-    ) {
-    }
-
-    private record RawGroupItemRow(
-            String id,
-            String staticDataType,
-            String staticDataId
     ) {
     }
 }

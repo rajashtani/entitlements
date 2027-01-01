@@ -1,29 +1,28 @@
 package com.ias.entitlement.api.admin;
 
+import com.ias.entitlement.api.entity.AuditLogEntity;
+import com.ias.entitlement.api.repository.AuditLogRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Writes immutable baseline audit rows to {@code entitlement_audit_log} for every Phase 1.1
- * create, edit, assign, approve, reject, deactivate, and user-disable mutation.
+ * Writes immutable baseline audit rows to {@code entitlement_audit_log} for admin and runtime 4-eyes mutations.
  */
 @Service
 public class AuditLogService {
 
     public static final String MODULE_MFE_ADMIN = "MFE_Admin";
 
-    private final JdbcClient jdbcClient;
+    private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
 
-    public AuditLogService(JdbcClient jdbcClient, ObjectMapper objectMapper) {
-        this.jdbcClient = jdbcClient;
+    public AuditLogService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
+        this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -39,22 +38,27 @@ public class AuditLogService {
                 ? targetFirm
                 : (actor.externalFirm() != null ? actor.externalFirm() : actor.profile().onBehalfOfFirm());
 
-        String detailsJson = objectMapper.writeValueAsString(details == null ? Map.of() : details);
+        logAction(actorId, onBehalfOfFirm, MODULE_MFE_ADMIN, action, recordId, details);
+    }
 
-        jdbcClient.sql("""
-                INSERT INTO entitlement_audit_log
-                    (id, actor_id, on_behalf_of_firm, action, module, record_id, created_at, details_json)
-                VALUES
-                    (:id, :actorId, :onBehalfOfFirm, :action, :module, :recordId, :createdAt, :detailsJson)
-                """)
-                .param("id", UUID.randomUUID().toString())
-                .param("actorId", actorId)
-                .param("onBehalfOfFirm", onBehalfOfFirm)
-                .param("action", action)
-                .param("module", MODULE_MFE_ADMIN)
-                .param("recordId", recordId)
-                .param("createdAt", Timestamp.from(Instant.now()))
-                .param("detailsJson", detailsJson)
-                .update();
+    public void logAction(
+            String actorId,
+            String onBehalfOfFirm,
+            String module,
+            String action,
+            String recordId,
+            Map<String, Object> details
+    ) {
+        String detailsJson = objectMapper.writeValueAsString(details == null ? Map.of() : details);
+        auditLogRepository.saveAndFlush(new AuditLogEntity(
+                UUID.randomUUID().toString(),
+                actorId,
+                onBehalfOfFirm,
+                action,
+                module,
+                recordId,
+                Instant.now(),
+                detailsJson
+        ));
     }
 }

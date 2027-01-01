@@ -1,22 +1,20 @@
 package com.ias.entitlement.api.sod;
 
+import com.ias.entitlement.api.admin.AuditLogService;
+import com.ias.entitlement.api.entity.WorkflowFourEyesStateEntity;
+import com.ias.entitlement.api.repository.WorkflowFourEyesStateRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.CapabilityRequest;
 import com.ias.entitlement.contract.Decision;
 import com.ias.entitlement.contract.EntitlementEvaluator;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Runtime 4-Eyes Separation of Duties ({@code SOD-01} &amp; {@code SOD-02}) evaluator and immutable audit logger.
@@ -44,14 +42,18 @@ public class FourEyesService {
             "MFE_Admin", "admin"
     );
 
-    private final JdbcClient jdbcClient;
+    private final WorkflowFourEyesStateRepository workflowStateRepository;
+    private final AuditLogService auditLogService;
     private final EntitlementEvaluator evaluator;
-    private final ObjectMapper objectMapper;
 
-    public FourEyesService(JdbcClient jdbcClient, EntitlementEvaluator evaluator, ObjectMapper objectMapper) {
-        this.jdbcClient = jdbcClient;
+    public FourEyesService(
+            WorkflowFourEyesStateRepository workflowStateRepository,
+            AuditLogService auditLogService,
+            EntitlementEvaluator evaluator
+    ) {
+        this.workflowStateRepository = workflowStateRepository;
+        this.auditLogService = auditLogService;
         this.evaluator = evaluator;
-        this.objectMapper = objectMapper;
     }
 
     public FourEyesEvaluationResult evaluate(IasUserPrincipal principal, FourEyesRequest request) {
@@ -84,9 +86,9 @@ public class FourEyesService {
                 principal.mfe()
         ));
 
-        Optional<WorkflowStateRow> stateOpt = findWorkflowState(request.recordId());
-        String makerId = stateOpt.map(WorkflowStateRow::makerId).orElse(request.makerId());
-        String checkerL1Id = stateOpt.map(WorkflowStateRow::checkerL1Id).orElse(null);
+        Optional<WorkflowFourEyesStateEntity> stateOpt = workflowStateRepository.findById(request.recordId());
+        String makerId = stateOpt.map(WorkflowFourEyesStateEntity::getMakerId).orElse(request.makerId());
+        String checkerL1Id = stateOpt.map(WorkflowFourEyesStateEntity::getCheckerL1Id).orElse(null);
 
         if (!capabilityDecision.allowed()) {
             FourEyesEvaluationResult result = new FourEyesEvaluationResult(
@@ -162,24 +164,6 @@ public class FourEyesService {
         return result;
     }
 
-    private Optional<WorkflowStateRow> findWorkflowState(String recordId) {
-        return jdbcClient.sql("""
-                SELECT record_id, module, maker_id, checker_l1_id, checker_l2_id, status
-                FROM workflow_four_eyes_state
-                WHERE record_id = :recordId
-                """)
-                .param("recordId", recordId)
-                .query((rs, rowNum) -> new WorkflowStateRow(
-                        rs.getString("record_id"),
-                        rs.getString("module"),
-                        rs.getString("maker_id"),
-                        rs.getString("checker_l1_id"),
-                        rs.getString("checker_l2_id"),
-                        rs.getString("status")
-                ))
-                .optional();
-    }
-
     private void writeAuditLog(
             String actorId,
             String onBehalfOfFirm,
@@ -195,23 +179,7 @@ public class FourEyesService {
         details.put("makerId", result.makerId());
         details.put("reason", result.reason());
 
-        String detailsJson = objectMapper.writeValueAsString(details);
-
-        jdbcClient.sql("""
-                INSERT INTO entitlement_audit_log
-                    (id, actor_id, on_behalf_of_firm, action, module, record_id, created_at, details_json)
-                VALUES
-                    (:id, :actorId, :onBehalfOfFirm, :action, :module, :recordId, :createdAt, :detailsJson)
-                """)
-                .param("id", UUID.randomUUID().toString())
-                .param("actorId", actorId)
-                .param("onBehalfOfFirm", onBehalfOfFirm)
-                .param("action", action)
-                .param("module", module)
-                .param("recordId", recordId)
-                .param("createdAt", Timestamp.from(Instant.now()))
-                .param("detailsJson", detailsJson)
-                .update();
+        auditLogService.logAction(actorId, onBehalfOfFirm, module, action, recordId, details);
     }
 
     private static String resolveCapabilityKey(String module, String upperAction) {
@@ -221,16 +189,6 @@ public class FourEyesService {
         }
         String actionSlug = upperAction.toLowerCase(Locale.ROOT);
         return "ui:action:" + moduleSlug + ":" + actionSlug;
-    }
-
-    private record WorkflowStateRow(
-            String recordId,
-            String module,
-            String makerId,
-            String checkerL1Id,
-            String checkerL2Id,
-            String status
-    ) {
     }
 
     public record FourEyesRequest(

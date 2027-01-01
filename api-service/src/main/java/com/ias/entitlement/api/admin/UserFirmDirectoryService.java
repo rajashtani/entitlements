@@ -1,23 +1,30 @@
 package com.ias.entitlement.api.admin;
 
 import com.ias.entitlement.api.eems.EemsPayloadProvider;
+import com.ias.entitlement.api.entity.FirmSettingsEntity;
+import com.ias.entitlement.api.entity.UserAccessStatusEntity;
 import com.ias.entitlement.api.mfe.MfeContextService;
+import com.ias.entitlement.api.repository.EntitlementDefinitionRepository;
+import com.ias.entitlement.api.repository.FirmSettingsRepository;
+import com.ias.entitlement.api.repository.UserAccessStatusRepository;
+import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.EemsPayload;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Typeahead search (min 3 chars, max 25 results), firm user directory, and canonical entitlement catalog.
@@ -33,18 +40,27 @@ public class UserFirmDirectoryService {
             "external_portal_access", List.of("Export")
     );
 
-    private final JdbcClient jdbcClient;
+    private final FirmSettingsRepository firmSettingsRepository;
+    private final EntitlementDefinitionRepository entitlementDefinitionRepository;
+    private final UserAccessStatusRepository userAccessStatusRepository;
+    private final UserEntitlementRepository userEntitlementRepository;
     private final EemsPayloadProvider eemsPayloadProvider;
     private final RegionEvaluationService regionEvaluationService;
     private final Map<String, AdminDtos.UserDirectoryRecord> directoryByLoginId;
 
     public UserFirmDirectoryService(
-            JdbcClient jdbcClient,
+            FirmSettingsRepository firmSettingsRepository,
+            EntitlementDefinitionRepository entitlementDefinitionRepository,
+            UserAccessStatusRepository userAccessStatusRepository,
+            UserEntitlementRepository userEntitlementRepository,
             EemsPayloadProvider eemsPayloadProvider,
             RegionEvaluationService regionEvaluationService,
             ObjectMapper objectMapper
     ) {
-        this.jdbcClient = jdbcClient;
+        this.firmSettingsRepository = firmSettingsRepository;
+        this.entitlementDefinitionRepository = entitlementDefinitionRepository;
+        this.userAccessStatusRepository = userAccessStatusRepository;
+        this.userEntitlementRepository = userEntitlementRepository;
         this.eemsPayloadProvider = eemsPayloadProvider;
         this.regionEvaluationService = regionEvaluationService;
         this.directoryByLoginId = loadDirectory(objectMapper);
@@ -61,14 +77,15 @@ public class UserFirmDirectoryService {
         String callerFirm = caller.externalFirm();
         Map<String, String> firmNamesById = loadFirmNamesById();
 
-        return directoryByLoginId.values().stream()
+        List<AdminDtos.UserDirectoryRecord> matched = directoryByLoginId.values().stream()
                 .filter(u -> matchesUserQuery(u, firmNamesById, qLower))
                 .filter(u -> !isExtAdmin || (callerFirm != null && callerFirm.equalsIgnoreCase(u.externalFirm())))
                 .filter(u -> userTypeFilter == null || userTypeFilter.isBlank()
                         || userTypeFilter.trim().equalsIgnoreCase(u.userType()))
                 .limit(MAX_SEARCH_RESULTS)
-                .map(u -> enrichUser(u, firmNamesById.get(u.externalFirm())))
                 .toList();
+
+        return enrichUsers(matched, firmNamesById);
     }
 
     public List<AdminDtos.UserSearchResultDto> listFirmUsers(IasUserPrincipal caller, String firmId) {
@@ -87,10 +104,11 @@ public class UserFirmDirectoryService {
         }
 
         Map<String, String> firmNamesById = loadFirmNamesById();
-        return directoryByLoginId.values().stream()
+        List<AdminDtos.UserDirectoryRecord> firmUsers = directoryByLoginId.values().stream()
                 .filter(u -> u.externalFirm() != null && u.externalFirm().equalsIgnoreCase(firmId))
-                .map(u -> enrichUser(u, firmNamesById.get(u.externalFirm())))
                 .toList();
+
+        return enrichUsers(firmUsers, firmNamesById);
     }
 
     public Optional<AdminDtos.UserDirectoryRecord> findUserRecord(String loginId) {
@@ -131,21 +149,10 @@ public class UserFirmDirectoryService {
 
     public List<AdminDtos.FirmSummaryDto> searchFirms(IasUserPrincipal caller, String query) {
         String trimmed = validateSearchQuery(query);
-        String pattern = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
         boolean isExtAdmin = "MFE_ADMIN_EXT".equalsIgnoreCase(caller.role());
 
-        List<AdminDtos.FirmSummaryDto> matches = jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
-                FROM firm_settings
-                WHERE is_active = true
-                  AND (LOWER(firm_id) LIKE :pattern OR LOWER(firm_name) LIKE :pattern)
-                ORDER BY firm_name
-                """)
-                .param("pattern", pattern)
-                .query(this::mapFirmRow)
-                .list();
-
-        return matches.stream()
+        return firmSettingsRepository.searchActiveFirms(trimmed).stream()
+                .map(regionEvaluationService::toFirmSummaryDto)
                 .filter(f -> !isExtAdmin || f.firmId().equalsIgnoreCase(caller.externalFirm()))
                 .limit(MAX_SEARCH_RESULTS)
                 .toList();
@@ -153,14 +160,9 @@ public class UserFirmDirectoryService {
 
     public List<AdminDtos.FirmSummaryDto> listFirms(IasUserPrincipal caller) {
         boolean isExtAdmin = "MFE_ADMIN_EXT".equalsIgnoreCase(caller.role());
-        List<AdminDtos.FirmSummaryDto> all = jdbcClient.sql("""
-                SELECT firm_id, firm_name, region, legal_entity_code, eems_group, maker_checker_enabled, is_active, updated_by, updated_at
-                FROM firm_settings
-                WHERE is_active = true
-                ORDER BY firm_name
-                """)
-                .query(this::mapFirmRow)
-                .list();
+        List<AdminDtos.FirmSummaryDto> all = firmSettingsRepository.findByActiveTrueOrderByFirmNameAsc().stream()
+                .map(regionEvaluationService::toFirmSummaryDto)
+                .toList();
 
         if (isExtAdmin) {
             return all.stream()
@@ -171,117 +173,90 @@ public class UserFirmDirectoryService {
     }
 
     public AdminDtos.EntitlementCatalogResponse getEntitlementCatalog() {
-        List<AdminDtos.EntitlementDefinitionDto> defs = jdbcClient.sql("""
-                SELECT ed.entitlement_id,
-                       ed.workflow_id,
-                       w.code AS workflow_code,
-                       w.name AS workflow_name,
-                       ed.code,
-                       ed.description,
-                       ed.is_active
-                FROM entitlement_definitions ed
-                JOIN workflows w ON w.workflow_id = ed.workflow_id
-                WHERE ed.is_active = true
-                  AND w.is_active = true
-                ORDER BY w.workflow_id, ed.entitlement_id
-                """)
-                .query((rs, rowNum) -> {
-                    String code = rs.getString("code");
-                    return new AdminDtos.EntitlementDefinitionDto(
-                            rs.getString("entitlement_id"),
-                            rs.getString("workflow_id"),
-                            rs.getString("workflow_code"),
-                            rs.getString("workflow_name"),
-                            code,
-                            MfeContextService.capabilityCodeToEemsAction(code),
-                            rs.getString("description"),
-                            rs.getBoolean("is_active")
-                    );
-                })
-                .list();
+        List<AdminDtos.EntitlementDefinitionDto> defs = entitlementDefinitionRepository
+                .findAllActiveWithActiveWorkflow()
+                .stream()
+                .map(ed -> new AdminDtos.EntitlementDefinitionDto(
+                        ed.getEntitlementId(),
+                        ed.getWorkflowId(),
+                        ed.getWorkflow().getCode(),
+                        ed.getWorkflow().getName(),
+                        ed.getCode(),
+                        MfeContextService.capabilityCodeToEemsAction(ed.getCode()),
+                        ed.getDescription(),
+                        ed.isActive()
+                ))
+                .toList();
 
         return new AdminDtos.EntitlementCatalogResponse(defs, EEMS_GROUP_DELEGABLE_ACTIONS);
     }
 
     public AdminDtos.UserSearchResultDto enrichUser(AdminDtos.UserDirectoryRecord record) {
-        String firmName = record.externalFirm() != null && !record.externalFirm().isBlank()
-                ? loadFirmNamesById().get(record.externalFirm())
-                : null;
-        return enrichUser(record, firmName);
+        Map<String, String> firmNamesById = (record.externalFirm() != null && !record.externalFirm().isBlank())
+                ? loadFirmNamesById()
+                : Map.of();
+        return enrichUsers(List.of(record), firmNamesById).getFirst();
     }
 
-    private AdminDtos.UserSearchResultDto enrichUser(AdminDtos.UserDirectoryRecord record, String firmName) {
-        boolean isDisabled = jdbcClient.sql("""
-                SELECT is_disabled
-                FROM mfe_user_access_status
-                WHERE user_id = :userId
-                """)
-                .param("userId", record.loginId())
-                .query(Boolean.class)
-                .optional()
-                .orElse(false);
+    private List<AdminDtos.UserSearchResultDto> enrichUsers(
+            List<AdminDtos.UserDirectoryRecord> records,
+            Map<String, String> firmNamesById
+    ) {
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        List<String> userIds = records.stream().map(AdminDtos.UserDirectoryRecord::loginId).toList();
 
-        List<String> activeCodes = jdbcClient.sql("""
-                SELECT ed.code
-                FROM user_entitlements ue
-                JOIN entitlement_definitions ed ON ed.entitlement_id = ue.entitlement_id
-                WHERE ue.user_id = :userId
-                  AND ue.status IN ('ACTIVE', 'PENDING_REVOKE')
-                ORDER BY ed.code
-                """)
-                .param("userId", record.loginId())
-                .query(String.class)
-                .list();
+        Set<String> disabledUsers = userAccessStatusRepository.findByUserIdInAndDisabledTrue(userIds).stream()
+                .map(UserAccessStatusEntity::getUserId)
+                .collect(Collectors.toSet());
 
-        List<String> pendingCodes = jdbcClient.sql("""
-                SELECT ed.code
-                FROM user_entitlements ue
-                JOIN entitlement_definitions ed ON ed.entitlement_id = ue.entitlement_id
-                WHERE ue.user_id = :userId
-                  AND ue.status = 'PENDING_APPROVAL'
-                ORDER BY ed.code
-                """)
-                .param("userId", record.loginId())
-                .query(String.class)
-                .list();
+        Map<String, List<String>> activeByUser = new LinkedHashMap<>();
+        Map<String, List<String>> pendingByUser = new LinkedHashMap<>();
+        Map<String, List<String>> pendingRemovalByUser = new LinkedHashMap<>();
 
-        List<String> pendingRemovalCodes = jdbcClient.sql("""
-                SELECT ed.code
-                FROM user_entitlements ue
-                JOIN entitlement_definitions ed ON ed.entitlement_id = ue.entitlement_id
-                WHERE ue.user_id = :userId
-                  AND ue.status = 'PENDING_REVOKE'
-                ORDER BY ed.code
-                """)
-                .param("userId", record.loginId())
-                .query(String.class)
-                .list();
+        for (UserEntitlementRepository.UserEntitlementSummary ue : userEntitlementRepository.findSummariesByUserIdIn(userIds)) {
+            String code = ue.code();
+            String status = ue.status();
+            if ("ACTIVE".equals(status)) {
+                activeByUser.computeIfAbsent(ue.userId(), ignored -> new ArrayList<>()).add(code);
+            } else if ("PENDING_REVOKE".equals(status)) {
+                activeByUser.computeIfAbsent(ue.userId(), ignored -> new ArrayList<>()).add(code);
+                pendingRemovalByUser.computeIfAbsent(ue.userId(), ignored -> new ArrayList<>()).add(code);
+            } else if ("PENDING_APPROVAL".equals(status)) {
+                pendingByUser.computeIfAbsent(ue.userId(), ignored -> new ArrayList<>()).add(code);
+            }
+        }
 
-        return new AdminDtos.UserSearchResultDto(
-                record.loginId(),
-                record.firstName(),
-                record.lastName(),
-                record.email(),
-                record.userType(),
-                record.functionalUnit(),
-                record.externalFirm(),
-                firmName,
-                record.region(),
-                record.role(),
-                record.eemsGroups(),
-                isDisabled,
-                activeCodes,
-                pendingCodes,
-                pendingRemovalCodes
-        );
+        List<AdminDtos.UserSearchResultDto> results = new ArrayList<>(records.size());
+        for (AdminDtos.UserDirectoryRecord record : records) {
+            String firmName = record.externalFirm() != null ? firmNamesById.get(record.externalFirm()) : null;
+            results.add(new AdminDtos.UserSearchResultDto(
+                    record.loginId(),
+                    record.firstName(),
+                    record.lastName(),
+                    record.email(),
+                    record.userType(),
+                    record.functionalUnit(),
+                    record.externalFirm(),
+                    firmName,
+                    record.region(),
+                    record.role(),
+                    record.eemsGroups(),
+                    disabledUsers.contains(record.loginId()),
+                    activeByUser.getOrDefault(record.loginId(), List.of()),
+                    pendingByUser.getOrDefault(record.loginId(), List.of()),
+                    pendingRemovalByUser.getOrDefault(record.loginId(), List.of())
+            ));
+        }
+        return results;
     }
 
     private Map<String, String> loadFirmNamesById() {
         Map<String, String> map = new LinkedHashMap<>();
-        jdbcClient.sql("SELECT firm_id, firm_name FROM firm_settings")
-                .query((rs, rowNum) -> Map.entry(rs.getString("firm_id"), rs.getString("firm_name")))
-                .list()
-                .forEach(e -> map.put(e.getKey(), e.getValue()));
+        for (FirmSettingsEntity firm : firmSettingsRepository.findAll()) {
+            map.put(firm.getFirmId(), firm.getFirmName());
+        }
         return map;
     }
 
@@ -306,28 +281,6 @@ public class UserFirmDirectoryService {
 
     private static boolean containsIgnoreCase(String value, String needleLower) {
         return value != null && value.toLowerCase(Locale.ROOT).contains(needleLower);
-    }
-
-    private AdminDtos.FirmSummaryDto mapFirmRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-        Timestamp ts = rs.getTimestamp("updated_at");
-        String firmName = rs.getString("firm_name");
-        String legalEntityCode = rs.getString("legal_entity_code");
-        String derivedRegion = regionEvaluationService.deriveRegionFromLegalEntity(
-                legalEntityCode,
-                rs.getString("region")
-        );
-        return new AdminDtos.FirmSummaryDto(
-                rs.getString("firm_id"),
-                firmName,
-                firmName,
-                derivedRegion,
-                legalEntityCode,
-                rs.getString("eems_group"),
-                rs.getBoolean("maker_checker_enabled"),
-                rs.getBoolean("is_active"),
-                rs.getString("updated_by"),
-                ts != null ? ts.toInstant() : null
-        );
     }
 
     private static String validateSearchQuery(String query) {
