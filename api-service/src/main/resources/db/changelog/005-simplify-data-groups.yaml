@@ -1,0 +1,136 @@
+databaseChangeLog:
+  - changeSet:
+      id: 022-simplify-mfe-data-groups-and-firm-defaults
+      author: ias-platform
+      changes:
+        - dropColumn:
+            tableName: mfe_data_groups
+            columns:
+              - column:
+                  name: region
+              - column:
+                  name: group_type
+              - column:
+                  name: allows_direct_issuance
+              - column:
+                  name: placing_dealer_restricted
+        - sql:
+            sql: UPDATE mfe_data_groups SET is_reusable = false WHERE target_firm_id IS NOT NULL
+        - sql:
+            sql: UPDATE mfe_data_groups SET is_reusable = true WHERE target_firm_id IS NULL
+        - addDefaultValue:
+            tableName: firm_settings
+            columnName: maker_checker_enabled
+            columnDataType: BOOLEAN
+            defaultValueBoolean: false
+        - addColumn:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column:
+                  name: assigned_by_role
+                  type: VARCHAR(32)
+                  defaultValue: "MFE_ADMIN_GIDA"
+                  constraints:
+                    nullable: false
+        - sql:
+            sql: UPDATE mfe_user_data_group_assignments SET assigned_by_role = 'MFE_ADMIN_EXT' WHERE subset_item_ids_json IS NOT NULL AND TRIM(subset_item_ids_json) <> ''
+
+  - changeSet:
+      id: 023-seed-local-simplified-data-groups
+      author: ias-platform
+      context: local,test
+      changes:
+        # Default most Client firms to maker_checker_enabled = false (immediate activation);
+        # keep Global_Issuer_PLC = true to demonstrate opt-in Client 4-eyes governance.
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: maker_checker_enabled, valueBoolean: false }
+            where: firm_id IN ('Nordic_Income_Fund', 'Liberty_Capital_Corp')
+
+        # Enrich DG_EMEA_STANDARD_ISSUER (and pending v2 draft) with Products + Dealers alongside Agencies
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-018" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-ECP" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-019" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-EMTN" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-020" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-BARCLAYS" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-021" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-ECP" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-022" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-EMTN" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-023" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-EUROBOND" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-024" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-BARCLAYS" }
+
+        # Firm-specific Data Group scoped exclusively to Global_Issuer_PLC
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_GLOBAL_ISSUER_CUSTOM" }
+              - column: { name: group_code, value: "DG_GLOBAL_ISSUER_CUSTOM" }
+              - column: { name: version, valueNumeric: 1 }
+              - column: { name: name, value: "Global Issuer Custom Programme" }
+              - column: { name: is_reusable, valueBoolean: false }
+              - column: { name: target_firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+              - column: { name: checker_id, value: "mfe_admin_biz_checker" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-025" }
+              - column: { name: data_group_id, value: "DG_GLOBAL_ISSUER_CUSTOM" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-EMEA-ECP" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-026" }
+              - column: { name: data_group_id, value: "DG_GLOBAL_ISSUER_CUSTOM" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-EUROCLEAR" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-027" }
+              - column: { name: data_group_id, value: "DG_GLOBAL_ISSUER_CUSTOM" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-APEX" }

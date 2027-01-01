@@ -1,0 +1,727 @@
+databaseChangeLog:
+  - changeSet:
+      id: 017-seed-workflows-and-entitlement-definitions
+      author: ias-platform
+      changes:
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "Issuance_Mgmt" }
+              - column: { name: name, value: "Programs & Direct Issuance" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "Trade_Settlement_Mgmt" }
+              - column: { name: name, value: "Trade & Settlement" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "Payments" }
+              - column: { name: name, value: "Payments & Rates" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "Ledger" }
+              - column: { name: name, value: "Ledger, Balances & Positions" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_REPORTS" }
+              - column: { name: code, value: "Reports" }
+              - column: { name: name, value: "Reports & Documents" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_DASHBOARDS" }
+              - column: { name: code, value: "Dashboards" }
+              - column: { name: name, value: "Dashboard / Work Queue" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_CORPORATE_ACTIONS" }
+              - column: { name: code, value: "Corporate_Actions" }
+              - column: { name: name, value: "Corporate Actions (Phase 2)" }
+              - column: { name: is_active, valueBoolean: false }
+        - insert:
+            tableName: workflows
+            columns:
+              - column: { name: workflow_id, value: "WF_RECONCILIATION" }
+              - column: { name: code, value: "Reconciliation" }
+              - column: { name: name, value: "Reconciliation & Substantiation (Phase 2)" }
+              - column: { name: is_active, valueBoolean: false }
+
+        # --- Issuance_Mgmt (1:1 keys from capabilities.json) ---
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_CREATE" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:create" }
+              - column: { name: description, value: "Action Create on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_MODIFY" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:modify" }
+              - column: { name: description, value: "Action Modify on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_DELETE" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:delete" }
+              - column: { name: description, value: "Action Delete on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_CHECK_L1" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:check_l1" }
+              - column: { name: description, value: "Action Check_L1 on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_CHECK_L2" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:check_l2" }
+              - column: { name: description, value: "Action Check_L2 on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_ISS_EXPORT" }
+              - column: { name: workflow_id, value: "WF_ISSUANCE" }
+              - column: { name: code, value: "ui:action:issuance:export" }
+              - column: { name: description, value: "Action Export on Issuance_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+
+        # --- Trade_Settlement_Mgmt (1:1 keys from capabilities.json) ---
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_CREATE" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:create" }
+              - column: { name: description, value: "Action Create on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_MODIFY" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:modify" }
+              - column: { name: description, value: "Action Modify on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_DELETE" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:delete" }
+              - column: { name: description, value: "Action Delete on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_CHECK_L1" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:check_l1" }
+              - column: { name: description, value: "Action Check_L1 on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_CHECK_L2" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:check_l2" }
+              - column: { name: description, value: "Action Check_L2 on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_TRD_EXPORT" }
+              - column: { name: workflow_id, value: "WF_TRADE_SETTLEMENT" }
+              - column: { name: code, value: "ui:action:trade-settlement:export" }
+              - column: { name: description, value: "Action Export on Trade_Settlement_Mgmt" }
+              - column: { name: is_active, valueBoolean: true }
+
+        # --- Payments (1:1 keys from capabilities.json) ---
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_CREATE" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:create" }
+              - column: { name: description, value: "Action Create on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_MODIFY" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:modify" }
+              - column: { name: description, value: "Action Modify on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_DELETE" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:delete" }
+              - column: { name: description, value: "Action Delete on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_CHECK_L1" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:check_l1" }
+              - column: { name: description, value: "Action Check_L1 on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_CHECK_L2" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:check_l2" }
+              - column: { name: description, value: "Action Check_L2 on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_PAY_EXPORT" }
+              - column: { name: workflow_id, value: "WF_PAYMENTS" }
+              - column: { name: code, value: "ui:action:payments:export" }
+              - column: { name: description, value: "Action Export on Payments" }
+              - column: { name: is_active, valueBoolean: true }
+
+        # --- Ledger (1:1 keys from capabilities.json) ---
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_LDG_CREATE" }
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "ui:action:ledger:create" }
+              - column: { name: description, value: "Action Create on Ledger" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_LDG_MODIFY" }
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "ui:action:ledger:modify" }
+              - column: { name: description, value: "Action Modify on Ledger" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_LDG_CHECK_L1" }
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "ui:action:ledger:check_l1" }
+              - column: { name: description, value: "Action Check_L1 on Ledger" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_LDG_CHECK_L2" }
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "ui:action:ledger:check_l2" }
+              - column: { name: description, value: "Action Check_L2 on Ledger" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_LDG_EXPORT" }
+              - column: { name: workflow_id, value: "WF_LEDGER" }
+              - column: { name: code, value: "ui:action:ledger:export" }
+              - column: { name: description, value: "Action Export on Ledger" }
+              - column: { name: is_active, valueBoolean: true }
+
+        # --- Reports & Dashboards (1:1 keys from capabilities.json) ---
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_RPT_EXPORT" }
+              - column: { name: workflow_id, value: "WF_REPORTS" }
+              - column: { name: code, value: "ui:action:reports:export" }
+              - column: { name: description, value: "Action Export on Reports" }
+              - column: { name: is_active, valueBoolean: true }
+        - insert:
+            tableName: entitlement_definitions
+            columns:
+              - column: { name: entitlement_id, value: "ENT_DSH_EXPORT" }
+              - column: { name: workflow_id, value: "WF_DASHBOARDS" }
+              - column: { name: code, value: "ui:action:dashboards:export" }
+              - column: { name: description, value: "Action Export on Dashboards" }
+              - column: { name: is_active, valueBoolean: true }
+
+  - changeSet:
+      id: 018-seed-local-firms-and-ceilings
+      author: ias-platform
+      context: local,test
+      changes:
+        - insert:
+            tableName: firm_settings
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: firm_name, value: "Global Issuer PLC" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: eems_group, value: "debt_issuance_ext" }
+              - column: { name: maker_checker_enabled, valueBoolean: true }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: updated_by, value: "mfe_admin_gida" }
+              - column: { name: updated_at, valueDate: "2026-12-01T09:00:00" }
+        - insert:
+            tableName: firm_settings
+            columns:
+              - column: { name: firm_id, value: "Apex_Dealer_Bank" }
+              - column: { name: firm_name, value: "Apex Dealer Bank" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: eems_group, value: "debt_issuance_ext" }
+              - column: { name: maker_checker_enabled, valueBoolean: false }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: updated_by, value: "mfe_admin_gida" }
+              - column: { name: updated_at, valueDate: "2026-12-01T09:00:00" }
+        - insert:
+            tableName: firm_settings
+            columns:
+              - column: { name: firm_id, value: "Nordic_Income_Fund" }
+              - column: { name: firm_name, value: "Nordic Income Fund" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: eems_group, value: "debt_issuance_ext" }
+              - column: { name: maker_checker_enabled, valueBoolean: true }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: updated_by, value: "mfe_admin_gida" }
+              - column: { name: updated_at, valueDate: "2026-12-01T09:00:00" }
+        - insert:
+            tableName: firm_settings
+            columns:
+              - column: { name: firm_id, value: "Liberty_Capital_Corp" }
+              - column: { name: firm_name, value: "Liberty Capital Corp" }
+              - column: { name: region, value: "NAM" }
+              - column: { name: eems_group, value: "debt_issuance_ext" }
+              - column: { name: maker_checker_enabled, valueBoolean: true }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: updated_by, value: "mfe_admin_gida" }
+              - column: { name: updated_at, valueDate: "2026-12-01T09:00:00" }
+        - insert:
+            tableName: firm_settings
+            columns:
+              - column: { name: firm_id, value: "Euro_Counsel_LLP" }
+              - column: { name: firm_name, value: "Euro Counsel LLP" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: eems_group, value: "external_portal_access" }
+              - column: { name: maker_checker_enabled, valueBoolean: false }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: updated_by, value: "mfe_admin_gida" }
+              - column: { name: updated_at, valueDate: "2026-12-01T09:00:00" }
+
+        # --- Firm Ceilings for Global_Issuer_PLC ---
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: entitlement_id, value: "ENT_ISS_CREATE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: entitlement_id, value: "ENT_ISS_MODIFY" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: entitlement_id, value: "ENT_TRD_CHECK_L1" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: entitlement_id, value: "ENT_PAY_CHECK_L1" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Global_Issuer_PLC" }
+              - column: { name: entitlement_id, value: "ENT_RPT_EXPORT" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+
+        # --- Firm Ceilings for Apex_Dealer_Bank ---
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Apex_Dealer_Bank" }
+              - column: { name: entitlement_id, value: "ENT_ISS_CREATE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Apex_Dealer_Bank" }
+              - column: { name: entitlement_id, value: "ENT_TRD_CREATE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Apex_Dealer_Bank" }
+              - column: { name: entitlement_id, value: "ENT_TRD_CHECK_L1" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Apex_Dealer_Bank" }
+              - column: { name: entitlement_id, value: "ENT_RPT_EXPORT" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+
+        # --- Firm Ceilings for Nordic_Income_Fund, Liberty_Capital_Corp, Euro_Counsel_LLP ---
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Nordic_Income_Fund" }
+              - column: { name: entitlement_id, value: "ENT_ISS_CREATE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Liberty_Capital_Corp" }
+              - column: { name: entitlement_id, value: "ENT_ISS_CREATE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Liberty_Capital_Corp" }
+              - column: { name: entitlement_id, value: "ENT_TRD_CHECK_L1" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: firm_entitlements
+            columns:
+              - column: { name: firm_id, value: "Euro_Counsel_LLP" }
+              - column: { name: entitlement_id, value: "ENT_RPT_EXPORT" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+
+  - changeSet:
+      id: 019-migrate-elevations-to-user-entitlements
+      author: ias-platform
+      context: local,test
+      changes:
+        - sql:
+            sql: >
+              INSERT INTO user_entitlements (user_id, firm_id, entitlement_id, status, maker_id, checker_id)
+              SELECT e.user_id,
+                     e.external_firm,
+                     ed.entitlement_id,
+                     e.status,
+                     e.maker_id,
+                     e.checker_id
+              FROM mfe_external_action_elevations e
+              JOIN workflows w ON w.code = e.module
+              JOIN entitlement_definitions ed ON ed.workflow_id = w.workflow_id
+              WHERE LOWER(ed.code) = (
+                'ui:action:' ||
+                CASE e.module
+                  WHEN 'Issuance_Mgmt' THEN 'issuance'
+                  WHEN 'Trade_Settlement_Mgmt' THEN 'trade-settlement'
+                  WHEN 'Payments' THEN 'payments'
+                  WHEN 'Ledger' THEN 'ledger'
+                  WHEN 'Reports' THEN 'reports'
+                  WHEN 'Dashboards' THEN 'dashboards'
+                  WHEN 'Corporate_Actions' THEN 'corporate-actions'
+                  WHEN 'Reconciliation' THEN 'reconciliation'
+                  ELSE LOWER(e.module)
+                END ||
+                ':' || LOWER(e.action)
+              )
+
+  - changeSet:
+      id: 020-drop-legacy-mfe-external-action-elevations
+      author: ias-platform
+      changes:
+        - dropTable:
+            tableName: mfe_external_action_elevations
+
+  - changeSet:
+      id: 021-seed-local-phase1-1-data-groups-and-status
+      author: ias-platform
+      context: local,test
+      changes:
+        # Static data items for Phase 1 EMEA Data Groups (strictly one static_data_type per Data Group)
+        # 1. DG_EMEA_STANDARD_ISSUER -> ISSUING_AGENCY only
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-001" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-EUROCLEAR" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-002" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-CLEARSTREAM" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-003" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-LON-IPA" }
+        # 2. DG_EMEA_DIRECT_ISSUANCE -> ISSUING_AGENCY only
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-004" }
+              - column: { name: data_group_id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-LON-IPA" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-005" }
+              - column: { name: data_group_id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-DUB-IPA" }
+        # 3. DG_EMEA_PLACING_DEALER -> DEALER only
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-006" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-APEX" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-007" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-DB" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-008" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-BARCLAYS" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-009" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: static_data_type, value: "DEALER" }
+              - column: { name: static_data_id, value: "DLR-EMEA-BNP" }
+
+        # NAM Active Data Group (Products)
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: group_code, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: version, valueNumeric: 1 }
+              - column: { name: name, value: "NAM US Commercial Paper & MTN Desk" }
+              - column: { name: region, value: "NAM" }
+              - column: { name: group_type, value: "PRODUCT_BUNDLE" }
+              - column: { name: is_reusable, valueBoolean: true }
+              - column: { name: allows_direct_issuance, valueBoolean: true }
+              - column: { name: placing_dealer_restricted, valueBoolean: false }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: maker_id, value: "mfe_admin_biz_nam" }
+              - column: { name: checker_id, value: "mfe_admin_biz_checker" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-011" }
+              - column: { name: data_group_id, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-NAM-CP" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-012" }
+              - column: { name: data_group_id, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-NAM-MTN" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-013" }
+              - column: { name: data_group_id, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: static_data_type, value: "PRODUCT" }
+              - column: { name: static_data_id, value: "PRD-NAM-BOND" }
+
+        # Pending v2 draft edit on DG_EMEA_STANDARD_ISSUER (demonstrates active v1 + pending v2 diff)
+        - insert:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: group_code, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: version, valueNumeric: 2 }
+              - column: { name: parent_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: name, value: "EMEA Standard Corporate Issuer" }
+              - column: { name: region, value: "EMEA" }
+              - column: { name: group_type, value: "ISSUER" }
+              - column: { name: is_reusable, valueBoolean: true }
+              - column: { name: allows_direct_issuance, valueBoolean: false }
+              - column: { name: placing_dealer_restricted, valueBoolean: false }
+              - column: { name: status, value: "PENDING_APPROVAL" }
+              - column: { name: is_active, valueBoolean: true }
+              - column: { name: maker_id, value: "mfe_admin_biz" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-014" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-EUROCLEAR" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-015" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-LON-IPA" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-016" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-LUX-IPA" }
+        - insert:
+            tableName: mfe_data_group_items
+            columns:
+              - column: { name: id, value: "DGI-017" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER_V2" }
+              - column: { name: static_data_type, value: "ISSUING_AGENCY" }
+              - column: { name: static_data_id, value: "IA-EMEA-DUB-IPA" }
+
+        # Firm-level Data Group assignments so MFE_ADMIN_EXT can subset firm Data Groups
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-FIRM-001" }
+              - column: { name: target_type, value: "FIRM" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: data_group_id, value: "DG_EMEA_STANDARD_ISSUER" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-FIRM-002" }
+              - column: { name: target_type, value: "FIRM" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: data_group_id, value: "DG_EMEA_DIRECT_ISSUANCE" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-FIRM-003" }
+              - column: { name: target_type, value: "FIRM" }
+              - column: { name: external_firm, value: "Apex_Dealer_Bank" }
+              - column: { name: data_group_id, value: "DG_EMEA_PLACING_DEALER" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+        - insert:
+            tableName: mfe_user_data_group_assignments
+            columns:
+              - column: { name: id, value: "ASN-FIRM-004" }
+              - column: { name: target_type, value: "FIRM" }
+              - column: { name: external_firm, value: "Liberty_Capital_Corp" }
+              - column: { name: data_group_id, value: "DG_NAM_US_CP_MTN" }
+              - column: { name: status, value: "ACTIVE" }
+              - column: { name: maker_id, value: "mfe_admin_gida" }
+              - column: { name: checker_id, value: "mfe_admin_gida_checker" }
+
+        # Baseline User Access Status records
+        - insert:
+            tableName: mfe_user_access_status
+            columns:
+              - column: { name: user_id, value: "issuer_emea_baseline" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: is_disabled, valueBoolean: false }
+        - insert:
+            tableName: mfe_user_access_status
+            columns:
+              - column: { name: user_id, value: "issuer_emea_elevated" }
+              - column: { name: external_firm, value: "Global_Issuer_PLC" }
+              - column: { name: is_disabled, valueBoolean: false }
+        - insert:
+            tableName: mfe_user_access_status
+            columns:
+              - column: { name: user_id, value: "dealer_emea" }
+              - column: { name: external_firm, value: "Apex_Dealer_Bank" }
+              - column: { name: is_disabled, valueBoolean: false }
+        - insert:
+            tableName: mfe_user_access_status
+            columns:
+              - column: { name: user_id, value: "bondholder_small" }
+              - column: { name: external_firm, value: "Nordic_Income_Fund" }
+              - column: { name: is_disabled, valueBoolean: false }
+        - insert:
+            tableName: mfe_user_access_status
+            columns:
+              - column: { name: user_id, value: "issuer_nam_user" }
+              - column: { name: external_firm, value: "Liberty_Capital_Corp" }
+              - column: { name: is_disabled, valueBoolean: false }

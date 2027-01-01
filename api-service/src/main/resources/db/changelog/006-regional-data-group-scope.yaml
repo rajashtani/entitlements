@@ -1,0 +1,69 @@
+databaseChangeLog:
+  - changeSet:
+      id: 024-add-data-group-scope-and-firm-legal-entity
+      author: ias-platform
+      changes:
+        - addColumn:
+            tableName: mfe_data_groups
+            columns:
+              - column:
+                  name: data_scope
+                  type: VARCHAR(32)
+                  defaultValue: "ALL"
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: firm_settings
+            columns:
+              - column:
+                  name: legal_entity_code
+                  type: VARCHAR(64)
+
+  - changeSet:
+      id: 025-seed-local-data-group-scopes-and-legal-entities
+      author: ias-platform
+      context: local,test
+      changes:
+        # Derive regional scope from firm legal entity (where onboarding/training occurs)
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: legal_entity_code, value: "LE_GB_LONDON" }
+            where: firm_id = 'Global_Issuer_PLC'
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: legal_entity_code, value: "LE_DE_FRANKFURT" }
+            where: firm_id = 'Apex_Dealer_Bank'
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: legal_entity_code, value: "LE_NO_OSLO" }
+            where: firm_id = 'Nordic_Income_Fund'
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: legal_entity_code, value: "LE_US_NEWYORK" }
+            where: firm_id = 'Liberty_Capital_Corp'
+        - update:
+            tableName: firm_settings
+            columns:
+              - column: { name: legal_entity_code, value: "LE_LU_LUXEMBOURG" }
+            where: firm_id = 'Euro_Counsel_LLP'
+
+        # Align seeded Data Group scopes with their item composition
+        - update:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: data_scope, value: "PRODUCT_ONLY" }
+            where: id = 'DG_NAM_US_CP_MTN'
+        - update:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: data_scope, value: "AGENCY_DEALER_ONLY" }
+            where: id IN ('DG_EMEA_DIRECT_ISSUANCE', 'DG_EMEA_PLACING_DEALER')
+        - update:
+            tableName: mfe_data_groups
+            columns:
+              - column: { name: data_scope, value: "ALL" }
+            where: id IN ('DG_EMEA_STANDARD_ISSUER', 'DG_EMEA_STANDARD_ISSUER_V2', 'DG_GLOBAL_ISSUER_CUSTOM')
