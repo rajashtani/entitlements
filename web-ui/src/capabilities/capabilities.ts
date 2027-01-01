@@ -38,7 +38,6 @@ export interface Decision {
   allowed: boolean;
   missing: string[];
   reason: string;
-  mappingVersion: string;
 }
 
 export interface CapabilitiesResponse {
@@ -46,7 +45,6 @@ export interface CapabilitiesResponse {
   eems: EemsPayload;
   mfe: MfeContext;
   decisions: Record<string, Decision>;
-  mappingVersion: string;
   userDisabled: boolean;
 }
 

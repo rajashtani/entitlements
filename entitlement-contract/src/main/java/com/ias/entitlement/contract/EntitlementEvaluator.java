@@ -12,13 +12,6 @@ public interface EntitlementEvaluator {
     Decision evaluate(CapabilityRequest request);
 
     /**
-     * Semantic version identifier of the compiled policy mapping bundle.
-     */
-    default String mappingVersion() {
-        return "unknown";
-    }
-
-    /**
      * All canonical capability keys registered in this policy mapping bundle.
      */
     default List<String> registeredCapabilities() {

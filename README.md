@@ -27,7 +27,7 @@ flowchart LR
 | Module | Tech Stack | Role |
 |---|---|---|
 | `entitlement-contract` | Pure Java 25 (`java-library`) | Immutable contract records (`UserProfile`, `EemsPayload`, `MfeContext`, `CapabilityRequest`, `Decision`) and the `EntitlementEvaluator` SPI interface. |
-| `entitlement-mappings-kotlin` | Kotlin 2.4.21 (JVM 25) | Type-safe Kotlin DSL defining IAS Phase 1 menu, feature, and module-action capability rules (`ias-phase1-v2.4.0`). Produces the standalone `entitlement-mappings.jar`, its `.sha256` checksum, and a deterministic `capabilities.json` manifest. |
+| `entitlement-mappings-kotlin` | Kotlin 2.4.21 (JVM 25) | Type-safe Kotlin DSL defining IAS menu, feature, and module-action capability rules. Produces the standalone `entitlement-mappings.jar`, its `.sha256` checksum, and a deterministic `capabilities.json` manifest. |
 | `api-service` | Java 25, Spring Boot 4.2.0, Spring Security 7.2.0, JDBC, Liquibase | REST API enforcing capability decisions via `CapabilityAuthorizationManager`, runtime 4-Eyes Separation of Duties (`SOD-01` / `SOD-02`), regional Data Group visibility policy (`RegionEvaluationService`), immutable audit logging, and admin CRUD / approval workflows. Uses local header auth + JSON mocks in `local`/`test` profiles and Oracle + REST EEMS client in `prod`/`openshift`. |
 | `mfe-admin-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, `@module-federation/vite` | Host-mountable & standalone Micro-Frontend exposing `./MfeAdminRoot`. Provides role-routed admin workspaces for `MFE_ADMIN_BIZ`, `MFE_ADMIN_GIDA`, `MFE_ADMIN_EXT`, and `IT_SUPPORT_RO`. |
 | `web-ui` | React 19, TypeScript, Vite 6, Tailwind CSS v4, `@module-federation/vite` | Demo Host Portal mounting `mfe-admin-ui` over Module Federation. Provides a dev persona switcher, capability-gated sidebar, live RFC 9457 / 4-Eyes / visibility-policy inspector, and `On_Behalf_Of_Firm` switcher for Operations personas. |
@@ -42,13 +42,12 @@ Pure Java 25 library defining the immutable boundary shared between `api-service
 
 - **`EntitlementEvaluator`** (`@FunctionalInterface`) — Primary SPI discovered via `java.util.ServiceLoader`:
   - `Decision evaluate(CapabilityRequest request)`
-  - `String mappingVersion()`
   - `List<String> registeredCapabilities()`
 - **`CapabilityRequest`** — Pairs target `capability` key with `UserProfile`, `EemsPayload`, and `MfeContext`.
 - **`UserProfile`** — `loginId`, `location`, `applicationId`, and optional `onBehalfOfFirm`.
 - **`EemsPayload`** — Unmodifiable copies of EEMS `headers` (`Map<String, Object>`) and per-module `entitlements` (`Map<String, List<String>>`).
 - **`MfeContext`** — Fine-grained context resolved outside EEMS: `dataGroups` and `elevatedActions`.
-- **`Decision`** — Immutable result (`allowed`, `missing`, `reason`, `mappingVersion`) with `Decision.allow(...)` and `Decision.deny(...)` factories.
+- **`Decision`** — Immutable result (`allowed`, `missing`, `reason`) with `Decision.allow(...)` and `Decision.deny(...)` factories.
 
 ### 2. `entitlement-mappings-kotlin`
 
@@ -59,7 +58,7 @@ Standalone policy module compiled with Kotlin 2.4.21 targeting JVM 25. Declares 
   - Menus: `ui:menu:dashboard`, `ui:menu:issuance:programs`, `ui:menu:issuance:direct`, `ui:menu:trade-settlement`, `ui:menu:payments`, `ui:menu:corporate-actions`, `ui:menu:ledger`, `ui:menu:reconciliation`, `ui:menu:reports`, `ui:menu:admin`
   - Features: `ui:feature:manual-trade`, `ui:feature:placing-dealer-payment-restricted`
   - Actions: `ui:action:<module>:<action>` across actions `view`, `create`, `modify`, `delete`, `check_l1`, `check_l2`, `export`, and `admin`.
-- **Phase 1 Policy Rules (`IasPhase1Mappings.kt`, version `ias-phase1-v2.4.0`):**
+- **Policy Rules (`IasEntitlementMappings.kt`):**
   - Feature-flags `Corporate_Actions` and `Reconciliation` **OFF** for Phase 1.
   - Enforces **SOD-03**: `MFE_ADMIN_GIDA` has zero access to business-processing modules.
   - Binds `Admin` action strictly to `MFE_Admin` (never inherits onto business modules).
@@ -139,8 +138,8 @@ Pure Java 25 Spring Boot 4.2.0 / Spring Security 7.2.0 service.
 Managed via `db/changelog/db.changelog-master.yaml`:
 - `001-create-schema.yaml`: `mfe_data_groups`, `mfe_user_data_group_assignments`, `mfe_external_action_elevations`, `workflow_four_eyes_state`, `entitlement_audit_log`
 - `002-seed-local-data.yaml`: Local/test seed records
-- `003-phase1-1-schema.yaml`: Extends `mfe_data_groups` (versioning, `group_code`, `parent_group_id`, `is_reusable`, `target_firm_id`, `is_active`), adds `mfe_data_group_items`, extends `mfe_user_data_group_assignments` (`target_type`, `subset_item_ids_json`), adds `firm_settings`, `mfe_user_access_status`, `workflows`, `entitlement_definitions`, `firm_entitlements`, `user_entitlements`
-- `004-phase1-1-seed-data.yaml`: Phase 1.1 seed data
+- `003-admin-entitlements-schema.yaml`: Extends `mfe_data_groups` (versioning, `group_code`, `parent_group_id`, `is_reusable`, `target_firm_id`, `is_active`), adds `mfe_data_group_items`, extends `mfe_user_data_group_assignments` (`target_type`, `subset_item_ids_json`), adds `firm_settings`, `mfe_user_access_status`, `workflows`, `entitlement_definitions`, `firm_entitlements`, `user_entitlements`
+- `004-admin-entitlements-seed-data.yaml`: Admin & fine-grained entitlements seed data
 - `005-simplify-data-groups.yaml`: Drops `region`, `group_type`, `allows_direct_issuance`, and `placing_dealer_restricted` from `mfe_data_groups`; normalizes `is_reusable` from `target_firm_id`; defaults `firm_settings.maker_checker_enabled` to `false`; adds `assigned_by_role` to `mfe_user_data_group_assignments`; seeds multi-entity and firm-specific Data Groups (`DG_GLOBAL_ISSUER_CUSTOM`)
 - `006-regional-data-group-scope.yaml`: Adds `data_scope` (`PRODUCT_ONLY`, `AGENCY_DEALER_ONLY`, `ALL`) to `mfe_data_groups` and `legal_entity_code` to `firm_settings`; seeds firm legal entities (`LE_GB_LONDON`, `LE_US_NEWYORK`, etc.) and Data Group scopes
 
@@ -224,7 +223,7 @@ const MfeAdminRoot = React.lazy(() =>
 );
 
 export function AdminPortalPage({ capabilitiesResponse, accessToken }: Props) {
-  const { profile, eems, decisions, mappingVersion } = capabilitiesResponse;
+  const { profile, eems, decisions } = capabilitiesResponse;
 
   return (
     <Suspense fallback={<div>Loading Admin Console…</div>}>
@@ -236,7 +235,6 @@ export function AdminPortalPage({ capabilitiesResponse, accessToken }: Props) {
         role={eems.headers.Role}
         region={eems.headers.Region ?? profile.location}
         groups={eems.headers.Groups}
-        mappingVersion={mappingVersion}
         decisions={decisions}
         apiBaseUrl="https://ias-api.example.com" // Omit if host proxies /api
         authHeaders={{
@@ -259,7 +257,6 @@ export function AdminPortalPage({ capabilitiesResponse, accessToken }: Props) {
 | `userType` | `string` | No | EEMS `UserType` (`Internal` / `External`). |
 | `functionalUnit` | `string` | No | EEMS `FunctionalUnit`. |
 | `groups` | `string[]` | No | EEMS `Groups`. |
-| `mappingVersion` | `string` | No | Policy mapping version from `/api/v1/me/capabilities`. |
 | `decisions` | `Record<string, MfeAdminDecision>` | No | Capability map from `/api/v1/me/capabilities`. Specifically reads `ui:action:admin:view` and `ui:action:admin:admin` to enforce view/write mode. |
 | `apiBaseUrl` | `string` | No | Base URL for `api-service` requests (defaults to `""`, using same-origin `/api/...`). |
 | `authHeaders` | `Record<string, string>` | No | Additional/override HTTP headers merged onto every API call (e.g., `Authorization: Bearer ...` in production SSO environments). |

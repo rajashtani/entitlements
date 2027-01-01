@@ -44,7 +44,6 @@ public class FourEyesController {
         problem.setProperty("capability", result.capability());
         problem.setProperty("missing", result.missing());
         problem.setProperty("reason", result.reason());
-        problem.setProperty("mappingVersion", result.mappingVersion());
         problem.setProperty("rule", result.rule());
         problem.setProperty("makerId", result.makerId());
         problem.setProperty("actorId", result.actorId());

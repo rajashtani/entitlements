@@ -70,8 +70,7 @@ public class FourEyesService {
                     "USER_DISABLED_BY_FIRM_ADMIN",
                     request.makerId(),
                     actorId,
-                    onBehalfOfFirm,
-                    evaluator.mappingVersion()
+                    onBehalfOfFirm
             );
             writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), disabledResult);
             return disabledResult;
@@ -98,8 +97,7 @@ public class FourEyesService {
                     capabilityDecision.reason(),
                     makerId,
                     actorId,
-                    onBehalfOfFirm,
-                    capabilityDecision.mappingVersion()
+                    onBehalfOfFirm
             );
             writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
             return result;
@@ -122,8 +120,7 @@ public class FourEyesService {
                         reason,
                         makerId,
                         actorId,
-                        onBehalfOfFirm,
-                        evaluator.mappingVersion()
+                        onBehalfOfFirm
                 );
                 writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
                 return result;
@@ -140,8 +137,7 @@ public class FourEyesService {
                         reason,
                         makerId,
                         actorId,
-                        onBehalfOfFirm,
-                        evaluator.mappingVersion()
+                        onBehalfOfFirm
                 );
                 writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
                 return result;
@@ -160,8 +156,7 @@ public class FourEyesService {
                 reason,
                 makerId,
                 actorId,
-                onBehalfOfFirm,
-                evaluator.mappingVersion()
+                onBehalfOfFirm
         );
         writeAuditLog(actorId, onBehalfOfFirm, normalizedAction, request.module(), request.recordId(), result);
         return result;
@@ -199,7 +194,6 @@ public class FourEyesService {
         details.put("capability", result.capability());
         details.put("makerId", result.makerId());
         details.put("reason", result.reason());
-        details.put("mappingVersion", result.mappingVersion());
 
         String detailsJson = objectMapper.writeValueAsString(details);
 
@@ -255,8 +249,7 @@ public class FourEyesService {
             String reason,
             String makerId,
             String actorId,
-            String onBehalfOfFirm,
-            String mappingVersion
+            String onBehalfOfFirm
     ) {
     }
 }

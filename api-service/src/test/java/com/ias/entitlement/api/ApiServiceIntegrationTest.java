@@ -15,7 +15,6 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -40,7 +39,6 @@ class ApiServiceIntegrationTest {
     @Test
     @DisplayName("PolicyJarLoader dynamically loads compiled Kotlin JAR and verifies SHA-256")
     void policyJarLoadedDynamically() {
-        assertEquals("ias-phase1-v2.4.0", policyJarLoader.mappingVersion());
         assertTrue(policyJarLoader.registeredCapabilities().contains("ui:menu:issuance:direct"));
     }
 
@@ -60,7 +58,6 @@ class ApiServiceIntegrationTest {
                         .header("X-User-Location", "EMEA")
                         .header("X-App-Name", "IAS"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")))
                 .andExpect(jsonPath("$.mfe.dataGroups", hasSize(1)))
                 .andExpect(jsonPath("$.decisions['ui:menu:dashboard'].allowed", is(true)))
                 .andExpect(jsonPath("$.decisions['ui:menu:issuance:direct'].allowed", is(true)))
@@ -102,7 +99,6 @@ class ApiServiceIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status", is(403)))
                 .andExpect(jsonPath("$.capability", is("ui:menu:issuance:direct")))
-                .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")))
                 .andExpect(jsonPath("$.missing", notNullValue()));
 
         // ISSUER is denied Manual Trade (strictly Role: DEALER)
@@ -118,8 +114,7 @@ class ApiServiceIntegrationTest {
                         .header("X-User-LoginId", "it_support_ro"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.capability", is("ui:action:admin:admin")))
-                .andExpect(jsonPath("$.mappingVersion", is("ias-phase1-v2.4.0")));
+                .andExpect(jsonPath("$.capability", is("ui:action:admin:admin")));
 
         // Elevated issuer succeeds on direct-issuance; dealer succeeds on manual-trade
         mockMvc.perform(post("/api/v1/protected/direct-issuance")

@@ -66,7 +66,6 @@ const PortalShell: React.FC = () => {
                   role={headers.Role ? String(headers.Role) : undefined}
                   region={headers.Region ? String(headers.Region) : data.profile.location}
                   groups={Array.isArray(headers.Groups) ? headers.Groups.map(String) : []}
-                  mappingVersion={data.mappingVersion}
                   decisions={data.decisions}
                 />
               </Suspense>

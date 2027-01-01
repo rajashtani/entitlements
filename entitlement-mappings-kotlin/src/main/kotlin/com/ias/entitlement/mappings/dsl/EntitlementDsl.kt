@@ -25,7 +25,7 @@ class CapabilityRule internal constructor(
     val descriptor: CapabilityDescriptor,
     private val checks: List<Check>
 ) {
-    fun evaluate(request: CapabilityRequest, mappingVersion: String): Decision {
+    fun evaluate(request: CapabilityRequest): Decision {
         val missing = mutableListOf<String>()
         val reasons = mutableListOf<String>()
 
@@ -37,9 +37,9 @@ class CapabilityRule internal constructor(
         }
 
         return if (missing.isEmpty()) {
-            Decision.allow("Allowed: ${descriptor.key}", mappingVersion)
+            Decision.allow("Allowed: ${descriptor.key}")
         } else {
-            Decision.deny(missing, reasons.joinToString("; "), mappingVersion)
+            Decision.deny(missing, reasons.joinToString("; "))
         }
     }
 }
@@ -97,7 +97,7 @@ class CapabilityRuleBuilder(
 }
 
 @EntitlementDslMarker
-class MappingsBuilder(private val version: String) {
+class MappingsBuilder {
     private val rules = LinkedHashMap<String, CapabilityRule>()
 
     fun capability(
@@ -112,21 +112,19 @@ class MappingsBuilder(private val version: String) {
         rules[key] = builder.build()
     }
 
-    internal fun build(): PolicyEngine = PolicyEngine(version, rules.toMap())
+    internal fun build(): PolicyEngine = PolicyEngine(rules.toMap())
 }
 
 class PolicyEngine internal constructor(
-    val version: String,
     private val rules: Map<String, CapabilityRule>
 ) {
     fun evaluate(request: CapabilityRequest): Decision {
         val rule = rules[request.capability()]
             ?: return Decision.deny(
                 listOf("capability:${request.capability()}"),
-                "Unknown capability: ${request.capability()}",
-                version
+                "Unknown capability: ${request.capability()}"
             )
-        return rule.evaluate(request, version)
+        return rule.evaluate(request)
     }
 
     fun descriptors(): List<CapabilityDescriptor> = rules.values.map { it.descriptor }
@@ -134,8 +132,8 @@ class PolicyEngine internal constructor(
     fun registeredKeys(): List<String> = rules.keys.toList()
 }
 
-fun entitlementMappings(version: String, block: MappingsBuilder.() -> Unit): PolicyEngine {
-    val builder = MappingsBuilder(version)
+fun entitlementMappings(block: MappingsBuilder.() -> Unit): PolicyEngine {
+    val builder = MappingsBuilder()
     builder.block()
     return builder.build()
 }

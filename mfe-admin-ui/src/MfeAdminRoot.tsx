@@ -9,7 +9,6 @@ export interface MfeAdminDecision {
   allowed: boolean;
   missing: string[];
   reason: string;
-  mappingVersion?: string;
 }
 
 export interface MfeAdminProps {
@@ -20,7 +19,6 @@ export interface MfeAdminProps {
   role?: string;
   region?: string;
   groups?: string[];
-  mappingVersion?: string;
   decisions?: Record<string, MfeAdminDecision>;
   authHeaders?: Record<string, string>;
   apiBaseUrl?: string;

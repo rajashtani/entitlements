@@ -11,10 +11,9 @@ fun main(args: Array<String>) {
     val outFile = File(args[0])
     outFile.parentFile?.mkdirs()
 
-    val descriptors = IasPhase1Mappings.engine.descriptors()
+    val descriptors = IasEntitlementMappings.engine.descriptors()
     val sb = StringBuilder()
     sb.append("{\n")
-    sb.append("  \"mappingVersion\": \"").append(escapeJson(IasPhase1Mappings.MAPPING_VERSION)).append("\",\n")
     sb.append("  \"capabilities\": [\n")
     descriptors.forEachIndexed { idx, d ->
         sb.append("    {\n")

@@ -10,10 +10,8 @@ import com.ias.entitlement.contract.EntitlementEvaluator
 class CompiledEntitlementEvaluator : EntitlementEvaluator {
 
     override fun evaluate(request: CapabilityRequest): Decision =
-        IasPhase1Mappings.engine.evaluate(request)
-
-    override fun mappingVersion(): String = IasPhase1Mappings.MAPPING_VERSION
+        IasEntitlementMappings.engine.evaluate(request)
 
     override fun registeredCapabilities(): List<String> =
-        IasPhase1Mappings.engine.registeredKeys()
+        IasEntitlementMappings.engine.registeredKeys()
 }

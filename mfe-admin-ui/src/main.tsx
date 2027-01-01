@@ -144,19 +144,16 @@ const StandaloneHarness: React.FC = () => {
 
         <MfeAdminRoot
           {...current.props}
-          mappingVersion="ias-phase1-v2.4.0"
           decisions={{
             'ui:action:admin:view': {
               allowed: true,
               missing: [],
               reason: 'Allowed: ui:action:admin:view',
-              mappingVersion: 'ias-phase1-v2.4.0',
             },
             'ui:action:admin:admin': {
               allowed: !isReadOnly,
               missing: isReadOnly ? ['eems:role:MFE_ADMIN'] : [],
               reason: isReadOnly ? 'IT_SUPPORT_RO is read-only' : 'Allowed: ui:action:admin:admin',
-              mappingVersion: 'ias-phase1-v2.4.0',
             },
           }}
         />

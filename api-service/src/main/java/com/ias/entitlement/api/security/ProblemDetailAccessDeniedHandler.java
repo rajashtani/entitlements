@@ -1,7 +1,6 @@
 package com.ias.entitlement.api.security;
 
 import com.ias.entitlement.contract.Decision;
-import com.ias.entitlement.contract.EntitlementEvaluator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -18,17 +17,15 @@ import java.util.List;
 
 /**
  * RFC 9457 {@link ProblemDetail} {@link AccessDeniedHandler} returning HTTP 403 Forbidden
- * with structured policy details ({@code capability}, {@code missing}, {@code reason}, {@code mappingVersion}).
+ * with structured policy details ({@code capability}, {@code missing}, {@code reason}).
  */
 @Component
 public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
 
     private final ObjectMapper objectMapper;
-    private final EntitlementEvaluator evaluator;
 
-    public ProblemDetailAccessDeniedHandler(ObjectMapper objectMapper, EntitlementEvaluator evaluator) {
+    public ProblemDetailAccessDeniedHandler(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
-        this.evaluator = evaluator;
     }
 
     @Override
@@ -42,7 +39,6 @@ public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
 
         String reason = decision != null ? decision.reason() : accessDeniedException.getMessage();
         List<String> missing = decision != null ? decision.missing() : List.of();
-        String mappingVersion = decision != null ? decision.mappingVersion() : evaluator.mappingVersion();
 
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, reason);
         problem.setType(URI.create("https://ias.entitlement/errors/capability-denied"));
@@ -51,7 +47,6 @@ public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
         problem.setProperty("capability", capability != null ? capability : "unknown");
         problem.setProperty("missing", missing);
         problem.setProperty("reason", reason);
-        problem.setProperty("mappingVersion", mappingVersion);
 
         response.setStatus(HttpStatus.FORBIDDEN.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

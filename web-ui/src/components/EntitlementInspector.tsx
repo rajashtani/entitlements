@@ -117,16 +117,13 @@ export const EntitlementInspector: React.FC<{ activeNav: NavItem | null }> = ({ 
                 : 'Select any enabled menu item in the sidebar or switch personas in the top right.'}
             </p>
           </div>
-          <div className="flex flex-col items-end gap-1 text-xs">
-            <span className="rounded-full bg-slate-100 px-3 py-1 font-mono font-medium text-slate-700">
-              mappingVersion: {data.mappingVersion}
-            </span>
-            {data.profile.onBehalfOfFirm && (
+          {data.profile.onBehalfOfFirm && (
+            <div className="flex flex-col items-end gap-1 text-xs">
               <span className="rounded-full bg-amber-100 px-3 py-0.5 font-medium text-amber-900">
                 Acting On Behalf Of: {data.profile.onBehalfOfFirm}
               </span>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Live Feature Flags */}

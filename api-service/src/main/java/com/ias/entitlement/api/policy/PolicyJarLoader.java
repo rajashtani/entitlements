@@ -69,9 +69,8 @@ public class PolicyJarLoader implements EntitlementEvaluator {
                 closeQuietly(previous.classLoader());
             }
 
-            log.info("Loaded policy JAR {} (mappingVersion={}, capabilities={})",
+            log.info("Loaded policy JAR {} (capabilities={})",
                     jarPath.toAbsolutePath(),
-                    evaluator.mappingVersion(),
                     evaluator.registeredCapabilities().size());
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to load policy JAR from " + jarPath, ex);
@@ -81,11 +80,6 @@ public class PolicyJarLoader implements EntitlementEvaluator {
     @Override
     public Decision evaluate(CapabilityRequest request) {
         return currentEvaluator().evaluate(request);
-    }
-
-    @Override
-    public String mappingVersion() {
-        return currentEvaluator().mappingVersion();
     }
 
     @Override

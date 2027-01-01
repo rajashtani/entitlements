@@ -41,8 +41,7 @@ public class CapabilitiesController {
                         capability,
                         Decision.deny(
                                 List.of("user:not_disabled"),
-                                CapabilityAuthorizationManager.REASON_USER_DISABLED,
-                                evaluator.mappingVersion()
+                                CapabilityAuthorizationManager.REASON_USER_DISABLED
                         )
                 );
             }
@@ -51,7 +50,6 @@ public class CapabilitiesController {
                     principal.eems(),
                     MfeContext.empty(),
                     decisions,
-                    evaluator.mappingVersion(),
                     true
             );
         }
@@ -71,7 +69,6 @@ public class CapabilitiesController {
                 principal.eems(),
                 principal.mfe(),
                 decisions,
-                evaluator.mappingVersion(),
                 false
         );
     }
@@ -81,7 +78,6 @@ public class CapabilitiesController {
             EemsPayload eems,
             MfeContext mfe,
             Map<String, Decision> decisions,
-            String mappingVersion,
             boolean userDisabled
     ) {
     }

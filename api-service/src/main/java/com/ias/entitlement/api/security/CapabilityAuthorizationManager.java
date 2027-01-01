@@ -43,8 +43,7 @@ public class CapabilityAuthorizationManager implements AuthorizationManager<Requ
         if (principal.disabled()) {
             Decision disabledDecision = Decision.deny(
                     List.of("user:not_disabled"),
-                    REASON_USER_DISABLED,
-                    evaluator.mappingVersion()
+                    REASON_USER_DISABLED
             );
             context.getRequest().setAttribute(ATTR_DENIED_CAPABILITY, requiredCapability);
             context.getRequest().setAttribute(ATTR_DENIED_DECISION, disabledDecision);
