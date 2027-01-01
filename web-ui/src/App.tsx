@@ -67,6 +67,11 @@ const PortalShell: React.FC = () => {
                   region={headers.Region ? String(headers.Region) : data.profile.location}
                   groups={Array.isArray(headers.Groups) ? headers.Groups.map(String) : []}
                   decisions={data.decisions}
+                  authHeaders={{
+                    'X-User-LoginId': data.profile.loginId,
+                    'X-User-Location': headers.Region ? String(headers.Region) : data.profile.location,
+                    'X-App-Name': 'IAS',
+                  }}
                 />
               </Suspense>
             </MfeErrorBoundary>

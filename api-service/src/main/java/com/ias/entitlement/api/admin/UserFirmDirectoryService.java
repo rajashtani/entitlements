@@ -10,13 +10,8 @@ import com.ias.entitlement.api.repository.UserAccessStatusRepository;
 import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.EemsPayload;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,7 +41,7 @@ public class UserFirmDirectoryService {
     private final UserEntitlementRepository userEntitlementRepository;
     private final EemsPayloadProvider eemsPayloadProvider;
     private final RegionEvaluationService regionEvaluationService;
-    private final Map<String, AdminDtos.UserDirectoryRecord> directoryByLoginId;
+    private final UserDirectoryProvider userDirectoryProvider;
 
     public UserFirmDirectoryService(
             FirmSettingsRepository firmSettingsRepository,
@@ -55,7 +50,7 @@ public class UserFirmDirectoryService {
             UserEntitlementRepository userEntitlementRepository,
             EemsPayloadProvider eemsPayloadProvider,
             RegionEvaluationService regionEvaluationService,
-            ObjectMapper objectMapper
+            UserDirectoryProvider userDirectoryProvider
     ) {
         this.firmSettingsRepository = firmSettingsRepository;
         this.entitlementDefinitionRepository = entitlementDefinitionRepository;
@@ -63,7 +58,7 @@ public class UserFirmDirectoryService {
         this.userEntitlementRepository = userEntitlementRepository;
         this.eemsPayloadProvider = eemsPayloadProvider;
         this.regionEvaluationService = regionEvaluationService;
-        this.directoryByLoginId = loadDirectory(objectMapper);
+        this.userDirectoryProvider = userDirectoryProvider;
     }
 
     public List<AdminDtos.UserSearchResultDto> searchUsers(
@@ -77,7 +72,7 @@ public class UserFirmDirectoryService {
         String callerFirm = caller.externalFirm();
         Map<String, String> firmNamesById = loadFirmNamesById();
 
-        List<AdminDtos.UserDirectoryRecord> matched = directoryByLoginId.values().stream()
+        List<AdminDtos.UserDirectoryRecord> matched = userDirectoryProvider.findAll().stream()
                 .filter(u -> matchesUserQuery(u, firmNamesById, qLower))
                 .filter(u -> !isExtAdmin || (callerFirm != null && callerFirm.equalsIgnoreCase(u.externalFirm())))
                 .filter(u -> userTypeFilter == null || userTypeFilter.isBlank()
@@ -104,7 +99,7 @@ public class UserFirmDirectoryService {
         }
 
         Map<String, String> firmNamesById = loadFirmNamesById();
-        List<AdminDtos.UserDirectoryRecord> firmUsers = directoryByLoginId.values().stream()
+        List<AdminDtos.UserDirectoryRecord> firmUsers = userDirectoryProvider.findAll().stream()
                 .filter(u -> u.externalFirm() != null && u.externalFirm().equalsIgnoreCase(firmId))
                 .toList();
 
@@ -115,9 +110,9 @@ public class UserFirmDirectoryService {
         if (loginId == null || loginId.isBlank()) {
             return Optional.empty();
         }
-        AdminDtos.UserDirectoryRecord found = directoryByLoginId.get(loginId.trim());
-        if (found != null) {
-            return Optional.of(found);
+        Optional<AdminDtos.UserDirectoryRecord> found = userDirectoryProvider.findByLoginId(loginId.trim());
+        if (found.isPresent()) {
+            return found;
         }
         // Fallback to EEMS payload provider if not in static directory fixture
         EemsPayload eems = eemsPayloadProvider.fetch("IAS", loginId.trim());
@@ -309,22 +304,5 @@ public class UserFirmDirectoryService {
     private static String strHeader(EemsPayload eems, String key) {
         Object val = eems.headers().get(key);
         return val == null ? null : val.toString();
-    }
-
-    private static Map<String, AdminDtos.UserDirectoryRecord> loadDirectory(ObjectMapper objectMapper) {
-        ClassPathResource resource = new ClassPathResource("static-data-mocks/users-directory.json");
-        if (!resource.exists()) {
-            return Map.of();
-        }
-        try (InputStream is = resource.getInputStream()) {
-            List<AdminDtos.UserDirectoryRecord> list = objectMapper.readValue(is, new TypeReference<>() {});
-            Map<String, AdminDtos.UserDirectoryRecord> map = new LinkedHashMap<>();
-            for (AdminDtos.UserDirectoryRecord rec : list) {
-                map.put(rec.loginId(), rec);
-            }
-            return Map.copyOf(map);
-        } catch (IOException ex) {
-            throw new IllegalStateException("Failed to load users-directory.json", ex);
-        }
     }
 }

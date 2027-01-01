@@ -2,6 +2,7 @@ package com.ias.entitlement.api.security;
 
 import com.ias.entitlement.contract.EntitlementEvaluator;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -40,7 +41,7 @@ public class SecurityConfig {
             HttpSecurity http,
             EntitlementEvaluator evaluator,
             ProblemDetailAccessDeniedHandler accessDeniedHandler,
-            ObjectProvider<LocalHeaderAuthFilter> localAuthFilterProvider
+            ObjectProvider<IasAuthenticationFilter> authFilterProvider
     ) throws Exception {
         CapabilityAuthorizationManager adminViewAuth =
                 new CapabilityAuthorizationManager(evaluator, "ui:action:admin:view");
@@ -51,15 +52,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                         .accessDeniedHandler(accessDeniedHandler)
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/v1/dev/personas").permitAll()
-                        .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/protected/direct-issuance")
                             .access(new CapabilityAuthorizationManager(evaluator, "ui:menu:issuance:direct"))
@@ -75,16 +73,20 @@ public class SecurityConfig {
                         .anyRequest().permitAll()
                 );
 
-        localAuthFilterProvider.ifAvailable(filter ->
+        authFilterProvider.ifAvailable(filter ->
                 http.addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class));
 
         return http.build();
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource() {
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${ias.cors.allowed-origin-patterns:}") List<String> allowedOriginPatterns
+    ) {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
+        if (allowedOriginPatterns != null && !allowedOriginPatterns.isEmpty()) {
+            config.setAllowedOriginPatterns(allowedOriginPatterns);
+        }
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of("Content-Type"));

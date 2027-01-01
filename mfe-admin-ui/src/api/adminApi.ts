@@ -42,9 +42,6 @@ export function createAdminApiClient(config: AdminClientConfig) {
 
   const buildHeaders = (hasJsonBody: boolean): Record<string, string> => {
     const base: Record<string, string> = {
-      'X-User-LoginId': config.loginId,
-      'X-User-Location': config.region ?? 'EMEA',
-      'X-App-Name': 'IAS',
       ...(config.authHeaders ?? {}),
     };
     if (hasJsonBody) {

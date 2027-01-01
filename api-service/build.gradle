@@ -17,9 +17,9 @@ dependencies {
     implementation libs.spring.boot.starter.liquibase
     implementation libs.springdoc.openapi.starter.webmvc.ui
 
-    // H2 for local & test profiles; Oracle JDBC for prod / openshift
-    runtimeOnly libs.h2
+    // Oracle JDBC for deployed environments; H2 strictly scoped to test & bootTestRun
     runtimeOnly libs.ojdbc11
+    testRuntimeOnly libs.h2
 
     testImplementation libs.spring.boot.starter.test
     testImplementation libs.spring.boot.starter.webmvc.test
@@ -38,6 +38,10 @@ tasks.named('test') {
 }
 
 tasks.named('bootRun') {
+    dependsOn ':entitlement-mappings-kotlin:assemble'
+}
+
+tasks.named('bootTestRun') {
     dependsOn ':entitlement-mappings-kotlin:assemble'
 }
 

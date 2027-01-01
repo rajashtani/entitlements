@@ -3,8 +3,8 @@ package com.ias.entitlement.api.eems;
 import com.ias.entitlement.contract.EemsPayload;
 
 /**
- * Profile-driven EEMS entitlement payload provider.
- * Local/test profiles load JSON fixtures; prod/openshift calls the internal EEMS REST endpoint.
+ * EEMS entitlement payload provider contract.
+ * Defaults to {@link RestEemsPayloadProvider}; local/test runs may substitute a mock implementation.
  */
 public interface EemsPayloadProvider {
 
