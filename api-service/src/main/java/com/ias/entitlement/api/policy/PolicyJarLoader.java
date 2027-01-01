@@ -4,8 +4,7 @@ import com.ias.entitlement.contract.CapabilityRequest;
 import com.ias.entitlement.contract.Decision;
 import com.ias.entitlement.contract.EntitlementEvaluator;
 import jakarta.annotation.PreDestroy;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -28,10 +27,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@link AtomicReference}, verifying its SHA-256 checksum whenever a companion {@code .sha256}
  * file is present.
  */
+@Slf4j
 @Component
 public class PolicyJarLoader implements EntitlementEvaluator {
-
-    private static final Logger log = LoggerFactory.getLogger(PolicyJarLoader.class);
 
     private final Path jarPath;
     private final AtomicReference<LoadedPolicy> activePolicy = new AtomicReference<>();

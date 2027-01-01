@@ -3,6 +3,7 @@ package com.ias.entitlement.api.admin;
 import com.ias.entitlement.api.entity.AuditLogEntity;
 import com.ias.entitlement.api.repository.AuditLogRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -14,17 +15,13 @@ import java.util.UUID;
  * Writes immutable baseline audit rows to {@code entitlement_audit_log} for admin and runtime 4-eyes mutations.
  */
 @Service
+@RequiredArgsConstructor
 public class AuditLogService {
 
     public static final String MODULE_MFE_ADMIN = "MFE_Admin";
 
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
-
-    public AuditLogService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
-        this.auditLogRepository = auditLogRepository;
-        this.objectMapper = objectMapper;
-    }
 
     public void logAdminAction(
             IasUserPrincipal actor,

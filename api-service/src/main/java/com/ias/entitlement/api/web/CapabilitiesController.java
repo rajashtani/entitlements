@@ -9,6 +9,7 @@ import com.ias.entitlement.contract.EemsPayload;
 import com.ias.entitlement.contract.EntitlementEvaluator;
 import com.ias.entitlement.contract.MfeContext;
 import com.ias.entitlement.contract.UserProfile;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,15 +21,11 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/me")
+@RequiredArgsConstructor
 public class CapabilitiesController {
 
     private final EntitlementEvaluator evaluator;
     private final MfeContextService mfeContextService;
-
-    public CapabilitiesController(EntitlementEvaluator evaluator, MfeContextService mfeContextService) {
-        this.evaluator = evaluator;
-        this.mfeContextService = mfeContextService;
-    }
 
     @GetMapping("/capabilities")
     public CapabilitiesResponse getCapabilities(@AuthenticationPrincipal IasUserPrincipal principal) {

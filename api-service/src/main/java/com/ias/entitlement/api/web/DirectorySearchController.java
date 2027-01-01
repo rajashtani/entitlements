@@ -3,6 +3,7 @@ package com.ias.entitlement.api.web;
 import com.ias.entitlement.api.admin.AdminDtos;
 import com.ias.entitlement.api.admin.UserFirmDirectoryService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,13 +15,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class DirectorySearchController {
 
     private final UserFirmDirectoryService directoryService;
-
-    public DirectorySearchController(UserFirmDirectoryService directoryService) {
-        this.directoryService = directoryService;
-    }
 
     @GetMapping("/users/search")
     public List<AdminDtos.UserSearchResultDto> searchUsers(

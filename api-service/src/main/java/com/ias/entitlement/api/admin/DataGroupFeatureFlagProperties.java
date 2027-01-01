@@ -1,5 +1,10 @@
 package com.ias.entitlement.api.admin;
 
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -16,31 +21,17 @@ import java.util.Map;
  */
 @Component
 @ConfigurationProperties(prefix = "ias.data-group.feature-flags")
+@Getter
 public class DataGroupFeatureFlagProperties {
 
+    @Setter
     private boolean scopeToggleEnabled = true;
     private List<String> allowedCreationScopes = new ArrayList<>(List.of("PRODUCT_ONLY", "AGENCY_DEALER_ONLY", "ALL"));
     private Map<String, RegionalVisibilityConfig> regions = defaultRegions();
     private Map<String, String> legalEntityRegionOverrides = new LinkedHashMap<>();
 
-    public boolean isScopeToggleEnabled() {
-        return scopeToggleEnabled;
-    }
-
-    public void setScopeToggleEnabled(boolean scopeToggleEnabled) {
-        this.scopeToggleEnabled = scopeToggleEnabled;
-    }
-
-    public List<String> getAllowedCreationScopes() {
-        return allowedCreationScopes;
-    }
-
     public void setAllowedCreationScopes(List<String> allowedCreationScopes) {
         this.allowedCreationScopes = allowedCreationScopes == null ? new ArrayList<>() : new ArrayList<>(allowedCreationScopes);
-    }
-
-    public Map<String, RegionalVisibilityConfig> getRegions() {
-        return regions;
     }
 
     public void setRegions(Map<String, RegionalVisibilityConfig> regions) {
@@ -55,10 +46,6 @@ public class DataGroupFeatureFlagProperties {
             }
         });
         this.regions = normalized;
-    }
-
-    public Map<String, String> getLegalEntityRegionOverrides() {
-        return legalEntityRegionOverrides;
     }
 
     public void setLegalEntityRegionOverrides(Map<String, String> legalEntityRegionOverrides) {
@@ -84,18 +71,14 @@ public class DataGroupFeatureFlagProperties {
         if (allowedCreationScopes == null || allowedCreationScopes.isEmpty()) {
             return List.of(DataGroupScope.PRODUCT_ONLY, DataGroupScope.AGENCY_DEALER_ONLY, DataGroupScope.ALL);
         }
-        List<DataGroupScope> parsed = new ArrayList<>();
-        for (String raw : allowedCreationScopes) {
-            if (raw != null && !raw.isBlank()) {
-                DataGroupScope scope = DataGroupScope.fromString(raw);
-                if (!parsed.contains(scope)) {
-                    parsed.add(scope);
-                }
-            }
-        }
+        List<DataGroupScope> parsed = allowedCreationScopes.stream()
+                .filter(raw -> raw != null && !raw.isBlank())
+                .map(DataGroupScope::fromString)
+                .distinct()
+                .toList();
         return parsed.isEmpty()
                 ? List.of(DataGroupScope.PRODUCT_ONLY, DataGroupScope.AGENCY_DEALER_ONLY, DataGroupScope.ALL)
-                : List.copyOf(parsed);
+                : parsed;
     }
 
     private static Map<String, RegionalVisibilityConfig> defaultRegions() {
@@ -117,61 +100,19 @@ public class DataGroupFeatureFlagProperties {
         );
     }
 
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class RegionalVisibilityConfig {
         private VisibilityFlags internal = new VisibilityFlags(false, true);
         private VisibilityFlags external = new VisibilityFlags(false, true);
-
-        public RegionalVisibilityConfig() {
-        }
-
-        public RegionalVisibilityConfig(VisibilityFlags internal, VisibilityFlags external) {
-            this.internal = internal;
-            this.external = external;
-        }
-
-        public VisibilityFlags getInternal() {
-            return internal;
-        }
-
-        public void setInternal(VisibilityFlags internal) {
-            this.internal = internal;
-        }
-
-        public VisibilityFlags getExternal() {
-            return external;
-        }
-
-        public void setExternal(VisibilityFlags external) {
-            this.external = external;
-        }
     }
 
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class VisibilityFlags {
         private boolean productEnabled;
         private boolean agencyDealerEnabled;
-
-        public VisibilityFlags() {
-        }
-
-        public VisibilityFlags(boolean productEnabled, boolean agencyDealerEnabled) {
-            this.productEnabled = productEnabled;
-            this.agencyDealerEnabled = agencyDealerEnabled;
-        }
-
-        public boolean isProductEnabled() {
-            return productEnabled;
-        }
-
-        public void setProductEnabled(boolean productEnabled) {
-            this.productEnabled = productEnabled;
-        }
-
-        public boolean isAgencyDealerEnabled() {
-            return agencyDealerEnabled;
-        }
-
-        public void setAgencyDealerEnabled(boolean agencyDealerEnabled) {
-            this.agencyDealerEnabled = agencyDealerEnabled;
-        }
     }
 }

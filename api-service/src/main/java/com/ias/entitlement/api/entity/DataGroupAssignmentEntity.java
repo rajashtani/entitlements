@@ -6,15 +6,21 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PostLoad;
-import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
-import org.springframework.data.domain.Persistable;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "mfe_user_data_group_assignments")
-public class DataGroupAssignmentEntity implements Persistable<String> {
+@Getter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
+public class DataGroupAssignmentEntity extends AbstractPersistableEntity<String> {
 
     @Id
     @Column(name = "id", length = 64, nullable = false)
@@ -29,6 +35,7 @@ public class DataGroupAssignmentEntity implements Persistable<String> {
     @Column(name = "external_firm", length = 128)
     private String externalFirm;
 
+    @Setter
     @Column(name = "data_group_id", length = 64, nullable = false)
     private String dataGroupId;
 
@@ -42,110 +49,14 @@ public class DataGroupAssignmentEntity implements Persistable<String> {
     @Column(name = "assigned_by_role", length = 32, nullable = false)
     private String assignedByRole;
 
+    @Setter
     @Column(name = "status", length = 32, nullable = false)
     private String status;
 
     @Column(name = "maker_id", length = 64, nullable = false)
     private String makerId;
 
+    @Setter
     @Column(name = "checker_id", length = 64)
     private String checkerId;
-
-    @Transient
-    private boolean isNew = true;
-
-    protected DataGroupAssignmentEntity() {
-    }
-
-    public DataGroupAssignmentEntity(
-            String id,
-            String targetType,
-            String userId,
-            String externalFirm,
-            String dataGroupId,
-            String subsetItemIdsJson,
-            String assignedByRole,
-            String status,
-            String makerId,
-            String checkerId
-    ) {
-        this.id = id;
-        this.targetType = targetType;
-        this.userId = userId;
-        this.externalFirm = externalFirm;
-        this.dataGroupId = dataGroupId;
-        this.subsetItemIdsJson = subsetItemIdsJson;
-        this.assignedByRole = assignedByRole;
-        this.status = status;
-        this.makerId = makerId;
-        this.checkerId = checkerId;
-    }
-
-    @Override
-    public String getId() {
-        return id;
-    }
-
-    @Override
-    public boolean isNew() {
-        return isNew;
-    }
-
-    @PostPersist
-    @PostLoad
-    void markNotNew() {
-        this.isNew = false;
-    }
-
-    public String getTargetType() {
-        return targetType;
-    }
-
-    public String getUserId() {
-        return userId;
-    }
-
-    public String getExternalFirm() {
-        return externalFirm;
-    }
-
-    public String getDataGroupId() {
-        return dataGroupId;
-    }
-
-    public void setDataGroupId(String dataGroupId) {
-        this.dataGroupId = dataGroupId;
-    }
-
-    public DataGroupEntity getDataGroup() {
-        return dataGroup;
-    }
-
-    public String getSubsetItemIdsJson() {
-        return subsetItemIdsJson;
-    }
-
-    public String getAssignedByRole() {
-        return assignedByRole;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public String getMakerId() {
-        return makerId;
-    }
-
-    public String getCheckerId() {
-        return checkerId;
-    }
-
-    public void setCheckerId(String checkerId) {
-        this.checkerId = checkerId;
-    }
 }

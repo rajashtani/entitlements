@@ -1,6 +1,9 @@
 spring:
   application:
     name: ias-entitlement-api
+  mvc:
+    problemdetails:
+      enabled: true
   datasource:
     url: ${DB_URL:jdbc:oracle:thin:@//oracle-host:1521/IAS_PDB}
     driver-class-name: oracle.jdbc.OracleDriver

@@ -17,6 +17,11 @@ dependencies {
     implementation libs.spring.boot.starter.liquibase
     implementation libs.springdoc.openapi.starter.webmvc.ui
 
+    compileOnly libs.lombok
+    annotationProcessor libs.lombok
+    testCompileOnly libs.lombok
+    testAnnotationProcessor libs.lombok
+
     // Oracle JDBC for deployed environments; H2 strictly scoped to test & bootTestRun
     runtimeOnly libs.ojdbc11
     testRuntimeOnly libs.h2

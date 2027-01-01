@@ -10,6 +10,7 @@ import com.ias.entitlement.api.repository.FirmEntitlementRepository.FirmEntitlem
 import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.api.repository.UserEntitlementRepository.UserEntitlementSummary;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import java.util.Set;
  * side-by-side {@code vN vs vN+1} Data Group diffs, atomic version promotion, and baseline audit logging.
  */
 @Service
+@RequiredArgsConstructor
 public class ApprovalQueueService {
 
     public static final String TYPE_DATA_GROUP = "DATA_GROUP";
@@ -42,26 +44,6 @@ public class ApprovalQueueService {
     private final DataGroupAdminService dataGroupAdminService;
     private final FirmAndUserEntitlementService entitlementService;
     private final AuditLogService auditLogService;
-
-    public ApprovalQueueService(
-            DataGroupRepository dataGroupRepository,
-            DataGroupItemRepository dataGroupItemRepository,
-            DataGroupAssignmentRepository dataGroupAssignmentRepository,
-            FirmEntitlementRepository firmEntitlementRepository,
-            UserEntitlementRepository userEntitlementRepository,
-            DataGroupAdminService dataGroupAdminService,
-            FirmAndUserEntitlementService entitlementService,
-            AuditLogService auditLogService
-    ) {
-        this.dataGroupRepository = dataGroupRepository;
-        this.dataGroupItemRepository = dataGroupItemRepository;
-        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
-        this.firmEntitlementRepository = firmEntitlementRepository;
-        this.userEntitlementRepository = userEntitlementRepository;
-        this.dataGroupAdminService = dataGroupAdminService;
-        this.entitlementService = entitlementService;
-        this.auditLogService = auditLogService;
-    }
 
     public List<AdminDtos.PendingApprovalItemDto> listPendingApprovals(IasUserPrincipal caller) {
         String role = caller.role() == null ? "" : caller.role().toUpperCase(Locale.ROOT);

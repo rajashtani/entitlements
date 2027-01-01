@@ -3,6 +3,7 @@ package com.ias.entitlement.api.web;
 import com.ias.entitlement.api.admin.AdminDtos;
 import com.ias.entitlement.api.admin.ApprovalQueueService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,13 +15,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/approvals")
+@RequiredArgsConstructor
 public class ApprovalController {
 
     private final ApprovalQueueService approvalQueueService;
-
-    public ApprovalController(ApprovalQueueService approvalQueueService) {
-        this.approvalQueueService = approvalQueueService;
-    }
 
     @GetMapping("/pending")
     public List<AdminDtos.PendingApprovalItemDto> listPendingApprovals(

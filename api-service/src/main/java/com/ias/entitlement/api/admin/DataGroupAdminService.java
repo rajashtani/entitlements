@@ -8,6 +8,7 @@ import com.ias.entitlement.api.repository.DataGroupRepository;
 import com.ias.entitlement.api.repository.DataGroupRepository.DataGroupSummary;
 import com.ias.entitlement.api.repository.FirmSettingsRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ import java.util.UUID;
  * and role-scoped listing).
  */
 @Service
+@RequiredArgsConstructor
 public class DataGroupAdminService {
 
     private static final List<String> CANONICAL_STATIC_TYPE_ORDER =
@@ -43,24 +45,6 @@ public class DataGroupAdminService {
     private final StaticDataProvider staticDataProvider;
     private final AuditLogService auditLogService;
     private final RegionEvaluationService regionEvaluationService;
-
-    public DataGroupAdminService(
-            DataGroupRepository dataGroupRepository,
-            DataGroupItemRepository dataGroupItemRepository,
-            DataGroupAssignmentRepository dataGroupAssignmentRepository,
-            FirmSettingsRepository firmSettingsRepository,
-            StaticDataProvider staticDataProvider,
-            AuditLogService auditLogService,
-            RegionEvaluationService regionEvaluationService
-    ) {
-        this.dataGroupRepository = dataGroupRepository;
-        this.dataGroupItemRepository = dataGroupItemRepository;
-        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
-        this.firmSettingsRepository = firmSettingsRepository;
-        this.staticDataProvider = staticDataProvider;
-        this.auditLogService = auditLogService;
-        this.regionEvaluationService = regionEvaluationService;
-    }
 
     public List<AdminDtos.DataGroupDto> listDataGroups(IasUserPrincipal caller) {
         return listDataGroups(caller, null, null);
@@ -159,20 +143,18 @@ public class DataGroupAdminService {
         ValidatedInput input = validateUpsertInput(request, null, false);
 
         String baseCode = generateUniqueGroupCode();
-        DataGroupEntity entity = new DataGroupEntity(
-                baseCode,
-                baseCode,
-                1,
-                null,
-                input.name(),
-                input.dataScope().name(),
-                input.isReusable(),
-                input.targetFirmId(),
-                "PENDING_APPROVAL",
-                true,
-                caller.loginId(),
-                null
-        );
+        DataGroupEntity entity = DataGroupEntity.builder()
+                .id(baseCode)
+                .groupCode(baseCode)
+                .version(1)
+                .name(input.name())
+                .dataScope(input.dataScope().name())
+                .reusable(input.isReusable())
+                .targetFirmId(input.targetFirmId())
+                .status("PENDING_APPROVAL")
+                .active(true)
+                .makerId(caller.loginId())
+                .build();
         populateGroupItems(entity, input.items());
         dataGroupRepository.saveAndFlush(entity);
 
@@ -259,20 +241,19 @@ public class DataGroupAdminService {
                     ? candidateId + "_" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT)
                     : candidateId;
 
-            DataGroupEntity draftEntity = new DataGroupEntity(
-                    draftId,
-                    existing.groupCode(),
-                    draftVersion,
-                    existing.id(),
-                    input.name(),
-                    input.dataScope().name(),
-                    input.isReusable(),
-                    input.targetFirmId(),
-                    "PENDING_APPROVAL",
-                    true,
-                    caller.loginId(),
-                    null
-            );
+            DataGroupEntity draftEntity = DataGroupEntity.builder()
+                    .id(draftId)
+                    .groupCode(existing.groupCode())
+                    .version(draftVersion)
+                    .parentGroupId(existing.id())
+                    .name(input.name())
+                    .dataScope(input.dataScope().name())
+                    .reusable(input.isReusable())
+                    .targetFirmId(input.targetFirmId())
+                    .status("PENDING_APPROVAL")
+                    .active(true)
+                    .makerId(caller.loginId())
+                    .build();
             populateGroupItems(draftEntity, input.items());
             dataGroupRepository.saveAndFlush(draftEntity);
         }

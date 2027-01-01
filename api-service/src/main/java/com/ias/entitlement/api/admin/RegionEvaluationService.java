@@ -3,6 +3,7 @@ package com.ias.entitlement.api.admin;
 import com.ias.entitlement.api.entity.FirmSettingsEntity;
 import com.ias.entitlement.api.repository.FirmSettingsRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.Set;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class RegionEvaluationService {
 
     public static final Set<String> CANONICAL_REGIONS = Set.of("NAM", "LATAM", "EMEA", "APAC");
@@ -34,14 +36,6 @@ public class RegionEvaluationService {
 
     private final FirmSettingsRepository firmSettingsRepository;
     private final DataGroupFeatureFlagProperties featureFlags;
-
-    public RegionEvaluationService(
-            FirmSettingsRepository firmSettingsRepository,
-            DataGroupFeatureFlagProperties featureFlags
-    ) {
-        this.firmSettingsRepository = firmSettingsRepository;
-        this.featureFlags = featureFlags;
-    }
 
     /**
      * Derives canonical region from a legal entity code (e.g. {@code LE_US_NEWYORK -> NAM},

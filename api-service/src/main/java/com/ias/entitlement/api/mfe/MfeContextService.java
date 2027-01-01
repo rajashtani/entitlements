@@ -4,6 +4,7 @@ import com.ias.entitlement.api.repository.DataGroupAssignmentRepository;
 import com.ias.entitlement.api.repository.UserAccessStatusRepository;
 import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.contract.MfeContext;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -17,21 +18,12 @@ import java.util.Map;
  * unified {@code user_entitlements}, and fail-closed user disablement) from the database.
  */
 @Service
+@RequiredArgsConstructor
 public class MfeContextService {
 
     private final UserAccessStatusRepository userAccessStatusRepository;
     private final DataGroupAssignmentRepository dataGroupAssignmentRepository;
     private final UserEntitlementRepository userEntitlementRepository;
-
-    public MfeContextService(
-            UserAccessStatusRepository userAccessStatusRepository,
-            DataGroupAssignmentRepository dataGroupAssignmentRepository,
-            UserEntitlementRepository userEntitlementRepository
-    ) {
-        this.userAccessStatusRepository = userAccessStatusRepository;
-        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
-        this.userEntitlementRepository = userEntitlementRepository;
-    }
 
     public boolean isUserDisabled(String loginId) {
         return loginId != null

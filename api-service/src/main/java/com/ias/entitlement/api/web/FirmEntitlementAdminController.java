@@ -3,6 +3,7 @@ package com.ias.entitlement.api.web;
 import com.ias.entitlement.api.admin.AdminDtos;
 import com.ias.entitlement.api.admin.FirmAndUserEntitlementService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,13 +18,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class FirmEntitlementAdminController {
 
     private final FirmAndUserEntitlementService entitlementService;
-
-    public FirmEntitlementAdminController(FirmAndUserEntitlementService entitlementService) {
-        this.entitlementService = entitlementService;
-    }
 
     @GetMapping("/firms/{firmId}/settings")
     public AdminDtos.FirmSummaryDto getFirmSettings(

@@ -10,6 +10,7 @@ import com.ias.entitlement.api.repository.UserAccessStatusRepository;
 import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.EemsPayload;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ import java.util.stream.Collectors;
  * Typeahead search (min 3 chars, max 25 results), firm user directory, and canonical entitlement catalog.
  */
 @Service
+@RequiredArgsConstructor
 public class UserFirmDirectoryService {
 
     public static final int MIN_QUERY_LENGTH = 3;
@@ -42,24 +44,6 @@ public class UserFirmDirectoryService {
     private final EemsPayloadProvider eemsPayloadProvider;
     private final RegionEvaluationService regionEvaluationService;
     private final UserDirectoryProvider userDirectoryProvider;
-
-    public UserFirmDirectoryService(
-            FirmSettingsRepository firmSettingsRepository,
-            EntitlementDefinitionRepository entitlementDefinitionRepository,
-            UserAccessStatusRepository userAccessStatusRepository,
-            UserEntitlementRepository userEntitlementRepository,
-            EemsPayloadProvider eemsPayloadProvider,
-            RegionEvaluationService regionEvaluationService,
-            UserDirectoryProvider userDirectoryProvider
-    ) {
-        this.firmSettingsRepository = firmSettingsRepository;
-        this.entitlementDefinitionRepository = entitlementDefinitionRepository;
-        this.userAccessStatusRepository = userAccessStatusRepository;
-        this.userEntitlementRepository = userEntitlementRepository;
-        this.eemsPayloadProvider = eemsPayloadProvider;
-        this.regionEvaluationService = regionEvaluationService;
-        this.userDirectoryProvider = userDirectoryProvider;
-    }
 
     public List<AdminDtos.UserSearchResultDto> searchUsers(
             IasUserPrincipal caller,

@@ -3,6 +3,7 @@ package com.ias.entitlement.api.web;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.api.sod.FourEyesService;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -18,13 +19,10 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class FourEyesController {
 
     private final FourEyesService fourEyesService;
-
-    public FourEyesController(FourEyesService fourEyesService) {
-        this.fourEyesService = fourEyesService;
-    }
 
     @PostMapping("/policy/evaluate-4eyes")
     public ResponseEntity<?> evaluateFourEyes(

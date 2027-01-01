@@ -1,18 +1,17 @@
 package com.ias.entitlement.api.admin;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
 
+import java.net.URI;
 import java.util.Map;
 
 /**
- * Structured domain exception translated into RFC 9457 {@code application/problem+json} responses.
+ * Structured domain exception rendered natively as RFC 9457 {@code application/problem+json}
+ * via Spring's {@link ErrorResponseException} support.
  */
-public class AdminProblemException extends RuntimeException {
-
-    private final HttpStatus status;
-    private final String errorCode;
-    private final String title;
-    private final Map<String, Object> properties;
+public class AdminProblemException extends ErrorResponseException {
 
     public AdminProblemException(
             HttpStatus status,
@@ -21,11 +20,25 @@ public class AdminProblemException extends RuntimeException {
             String detail,
             Map<String, Object> properties
     ) {
-        super(detail);
-        this.status = status;
-        this.errorCode = errorCode;
-        this.title = title;
-        this.properties = properties == null ? Map.of() : Map.copyOf(properties);
+        super(status, buildProblemDetail(status, errorCode, title, detail, properties), null);
+    }
+
+    private static ProblemDetail buildProblemDetail(
+            HttpStatus status,
+            String errorCode,
+            String title,
+            String detail,
+            Map<String, Object> properties
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create("https://ias.entitlement/errors/" + errorCode));
+        problem.setTitle(title);
+        problem.setProperty("errorCode", errorCode);
+        problem.setProperty("reason", detail);
+        if (properties != null) {
+            properties.forEach(problem::setProperty);
+        }
+        return problem;
     }
 
     public static AdminProblemException badRequest(String errorCode, String detail) {
@@ -50,21 +63,5 @@ public class AdminProblemException extends RuntimeException {
 
     public static AdminProblemException conflict(String errorCode, String detail) {
         return new AdminProblemException(HttpStatus.CONFLICT, errorCode, "Admin Lifecycle Conflict", detail, Map.of());
-    }
-
-    public HttpStatus status() {
-        return status;
-    }
-
-    public String errorCode() {
-        return errorCode;
-    }
-
-    public String title() {
-        return title;
-    }
-
-    public Map<String, Object> properties() {
-        return properties;
     }
 }

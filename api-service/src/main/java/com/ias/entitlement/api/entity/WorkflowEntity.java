@@ -4,9 +4,14 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "workflows")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WorkflowEntity {
 
     @Id
@@ -21,23 +26,4 @@ public class WorkflowEntity {
 
     @Column(name = "is_active", nullable = false)
     private boolean active;
-
-    protected WorkflowEntity() {
-    }
-
-    public String getWorkflowId() {
-        return workflowId;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public boolean isActive() {
-        return active;
-    }
 }

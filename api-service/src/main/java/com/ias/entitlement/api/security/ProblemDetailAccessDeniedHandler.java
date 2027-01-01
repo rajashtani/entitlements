@@ -3,6 +3,7 @@ package com.ias.entitlement.api.security;
 import com.ias.entitlement.contract.Decision;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -20,13 +21,10 @@ import java.util.List;
  * with structured policy details ({@code capability}, {@code missing}, {@code reason}).
  */
 @Component
+@RequiredArgsConstructor
 public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
 
     private final ObjectMapper objectMapper;
-
-    public ProblemDetailAccessDeniedHandler(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-    }
 
     @Override
     public void handle(

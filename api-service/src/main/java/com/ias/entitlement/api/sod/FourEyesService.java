@@ -7,6 +7,7 @@ import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.CapabilityRequest;
 import com.ias.entitlement.contract.Decision;
 import com.ias.entitlement.contract.EntitlementEvaluator;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -25,6 +26,7 @@ import java.util.Set;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class FourEyesService {
 
     public static final String SYSTEM_EPIM = "SYSTEM_EPIM";
@@ -45,16 +47,6 @@ public class FourEyesService {
     private final WorkflowFourEyesStateRepository workflowStateRepository;
     private final AuditLogService auditLogService;
     private final EntitlementEvaluator evaluator;
-
-    public FourEyesService(
-            WorkflowFourEyesStateRepository workflowStateRepository,
-            AuditLogService auditLogService,
-            EntitlementEvaluator evaluator
-    ) {
-        this.workflowStateRepository = workflowStateRepository;
-        this.auditLogService = auditLogService;
-        this.evaluator = evaluator;
-    }
 
     public FourEyesEvaluationResult evaluate(IasUserPrincipal principal, FourEyesRequest request) {
         String actorId = principal.profile().loginId();

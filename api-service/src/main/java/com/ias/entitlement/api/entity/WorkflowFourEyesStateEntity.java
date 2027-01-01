@@ -4,9 +4,16 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "workflow_four_eyes_state")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 public class WorkflowFourEyesStateEntity {
 
     @Id
@@ -27,47 +34,4 @@ public class WorkflowFourEyesStateEntity {
 
     @Column(name = "status", length = 32, nullable = false)
     private String status;
-
-    protected WorkflowFourEyesStateEntity() {
-    }
-
-    public WorkflowFourEyesStateEntity(
-            String recordId,
-            String module,
-            String makerId,
-            String checkerL1Id,
-            String checkerL2Id,
-            String status
-    ) {
-        this.recordId = recordId;
-        this.module = module;
-        this.makerId = makerId;
-        this.checkerL1Id = checkerL1Id;
-        this.checkerL2Id = checkerL2Id;
-        this.status = status;
-    }
-
-    public String getRecordId() {
-        return recordId;
-    }
-
-    public String getModule() {
-        return module;
-    }
-
-    public String getMakerId() {
-        return makerId;
-    }
-
-    public String getCheckerL1Id() {
-        return checkerL1Id;
-    }
-
-    public String getCheckerL2Id() {
-        return checkerL2Id;
-    }
-
-    public String getStatus() {
-        return status;
-    }
 }

@@ -3,19 +3,22 @@ package com.ias.entitlement.api.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.PostLoad;
-import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "entitlement_audit_log")
-public class AuditLogEntity implements Persistable<String> {
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+public class AuditLogEntity extends AbstractPersistableEntity<String> {
 
     @Id
     @Column(name = "id", length = 64, nullable = false)
@@ -43,74 +46,4 @@ public class AuditLogEntity implements Persistable<String> {
     @JdbcTypeCode(SqlTypes.CLOB)
     @Column(name = "details_json")
     private String detailsJson;
-
-    @Transient
-    private boolean isNew = true;
-
-    protected AuditLogEntity() {
-    }
-
-    public AuditLogEntity(
-            String id,
-            String actorId,
-            String onBehalfOfFirm,
-            String action,
-            String module,
-            String recordId,
-            Instant createdAt,
-            String detailsJson
-    ) {
-        this.id = id;
-        this.actorId = actorId;
-        this.onBehalfOfFirm = onBehalfOfFirm;
-        this.action = action;
-        this.module = module;
-        this.recordId = recordId;
-        this.createdAt = createdAt;
-        this.detailsJson = detailsJson;
-    }
-
-    @Override
-    public String getId() {
-        return id;
-    }
-
-    @Override
-    public boolean isNew() {
-        return isNew;
-    }
-
-    @PostPersist
-    @PostLoad
-    void markNotNew() {
-        this.isNew = false;
-    }
-
-    public String getActorId() {
-        return actorId;
-    }
-
-    public String getOnBehalfOfFirm() {
-        return onBehalfOfFirm;
-    }
-
-    public String getAction() {
-        return action;
-    }
-
-    public String getModule() {
-        return module;
-    }
-
-    public String getRecordId() {
-        return recordId;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public String getDetailsJson() {
-        return detailsJson;
-    }
 }

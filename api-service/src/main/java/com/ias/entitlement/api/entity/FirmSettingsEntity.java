@@ -4,6 +4,10 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -11,6 +15,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "firm_settings")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class FirmSettingsEntity {
 
     @Id
@@ -29,67 +35,19 @@ public class FirmSettingsEntity {
     @Column(name = "eems_group", length = 64, nullable = false)
     private String eemsGroup;
 
+    @Setter
     @Column(name = "maker_checker_enabled", nullable = false)
     private boolean makerCheckerEnabled;
 
     @Column(name = "is_active", nullable = false)
     private boolean active;
 
+    @Setter
     @Column(name = "updated_by", length = 64, nullable = false)
     private String updatedBy;
 
+    @Setter
     @JdbcTypeCode(SqlTypes.TIMESTAMP)
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
-
-    protected FirmSettingsEntity() {
-    }
-
-    public String getFirmId() {
-        return firmId;
-    }
-
-    public String getFirmName() {
-        return firmName;
-    }
-
-    public String getRegion() {
-        return region;
-    }
-
-    public String getLegalEntityCode() {
-        return legalEntityCode;
-    }
-
-    public String getEemsGroup() {
-        return eemsGroup;
-    }
-
-    public boolean isMakerCheckerEnabled() {
-        return makerCheckerEnabled;
-    }
-
-    public void setMakerCheckerEnabled(boolean makerCheckerEnabled) {
-        this.makerCheckerEnabled = makerCheckerEnabled;
-    }
-
-    public boolean isActive() {
-        return active;
-    }
-
-    public String getUpdatedBy() {
-        return updatedBy;
-    }
-
-    public void setUpdatedBy(String updatedBy) {
-        this.updatedBy = updatedBy;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
 }

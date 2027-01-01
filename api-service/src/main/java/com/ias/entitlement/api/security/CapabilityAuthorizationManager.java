@@ -3,6 +3,7 @@ package com.ias.entitlement.api.security;
 import com.ias.entitlement.contract.CapabilityRequest;
 import com.ias.entitlement.contract.Decision;
 import com.ias.entitlement.contract.EntitlementEvaluator;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationResult;
@@ -16,6 +17,7 @@ import java.util.function.Supplier;
  * Spring Security {@link AuthorizationManager} enforcing fail-closed user disablement first,
  * then delegating policy evaluation to the dynamically loaded {@link EntitlementEvaluator}.
  */
+@RequiredArgsConstructor
 public class CapabilityAuthorizationManager implements AuthorizationManager<RequestAuthorizationContext> {
 
     public static final String ATTR_DENIED_CAPABILITY = "ias.security.denied.capability";
@@ -24,11 +26,6 @@ public class CapabilityAuthorizationManager implements AuthorizationManager<Requ
 
     private final EntitlementEvaluator evaluator;
     private final String requiredCapability;
-
-    public CapabilityAuthorizationManager(EntitlementEvaluator evaluator, String requiredCapability) {
-        this.evaluator = evaluator;
-        this.requiredCapability = requiredCapability;
-    }
 
     @Override
     public AuthorizationResult authorize(

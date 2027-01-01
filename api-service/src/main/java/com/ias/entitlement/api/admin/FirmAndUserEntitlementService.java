@@ -20,6 +20,7 @@ import com.ias.entitlement.api.repository.UserEntitlementRepository;
 import com.ias.entitlement.api.repository.UserEntitlementRepository.UserEntitlementSummary;
 import com.ias.entitlement.api.security.IasUserPrincipal;
 import com.ias.entitlement.contract.EemsPayload;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -40,6 +41,7 @@ import java.util.UUID;
  * Data Group assignments &amp; subsetting, and proactive firm user portal disablement.
  */
 @Service
+@RequiredArgsConstructor
 public class FirmAndUserEntitlementService {
 
     private static final Set<String> ISOLATED_INTERNAL_ROLES =
@@ -65,36 +67,6 @@ public class FirmAndUserEntitlementService {
     private final AuditLogService auditLogService;
     private final RegionEvaluationService regionEvaluationService;
     private final ObjectMapper objectMapper;
-
-    public FirmAndUserEntitlementService(
-            FirmSettingsRepository firmSettingsRepository,
-            FirmEntitlementRepository firmEntitlementRepository,
-            UserEntitlementRepository userEntitlementRepository,
-            EntitlementDefinitionRepository entitlementDefinitionRepository,
-            DataGroupRepository dataGroupRepository,
-            DataGroupItemRepository dataGroupItemRepository,
-            DataGroupAssignmentRepository dataGroupAssignmentRepository,
-            UserAccessStatusRepository userAccessStatusRepository,
-            UserFirmDirectoryService directoryService,
-            EemsPayloadProvider eemsPayloadProvider,
-            AuditLogService auditLogService,
-            RegionEvaluationService regionEvaluationService,
-            ObjectMapper objectMapper
-    ) {
-        this.firmSettingsRepository = firmSettingsRepository;
-        this.firmEntitlementRepository = firmEntitlementRepository;
-        this.userEntitlementRepository = userEntitlementRepository;
-        this.entitlementDefinitionRepository = entitlementDefinitionRepository;
-        this.dataGroupRepository = dataGroupRepository;
-        this.dataGroupItemRepository = dataGroupItemRepository;
-        this.dataGroupAssignmentRepository = dataGroupAssignmentRepository;
-        this.userAccessStatusRepository = userAccessStatusRepository;
-        this.directoryService = directoryService;
-        this.eemsPayloadProvider = eemsPayloadProvider;
-        this.auditLogService = auditLogService;
-        this.regionEvaluationService = regionEvaluationService;
-        this.objectMapper = objectMapper;
-    }
 
     // ==================== FIRM SETTINGS ====================
 
@@ -238,14 +210,13 @@ public class FirmAndUserEntitlementService {
             String entId = defIdByCode.get(code);
             FirmEntitlementSummary existing = currentByCode.get(code);
             if (existing == null) {
-                toInsert.add(new FirmEntitlementEntity(
-                        firmId,
-                        entId,
-                        true,
-                        "PENDING_APPROVAL",
-                        caller.loginId(),
-                        null
-                ));
+                toInsert.add(FirmEntitlementEntity.builder()
+                        .firmId(firmId)
+                        .entitlementId(entId)
+                        .active(true)
+                        .status("PENDING_APPROVAL")
+                        .makerId(caller.loginId())
+                        .build());
             } else if ("PENDING_APPROVAL".equals(existing.status()) && !existing.active()) {
                 firmEntitlementRepository.restoreActiveById(firmId, entId);
             } else if (!existing.active() && "ACTIVE".equals(existing.status())) {
@@ -403,14 +374,14 @@ public class FirmAndUserEntitlementService {
         if (immediateActivation) {
             userEntitlementRepository.deleteAllByUserId(user.loginId());
             List<UserEntitlementEntity> newEntities = requestedCodes.stream()
-                    .map(code -> new UserEntitlementEntity(
-                            user.loginId(),
-                            targetFirmId,
-                            defIdByCode.get(code),
-                            "ACTIVE",
-                            caller.loginId(),
-                            caller.loginId()
-                    ))
+                    .map(code -> UserEntitlementEntity.builder()
+                            .userId(user.loginId())
+                            .firmId(targetFirmId)
+                            .entitlementId(defIdByCode.get(code))
+                            .status("ACTIVE")
+                            .makerId(caller.loginId())
+                            .checkerId(caller.loginId())
+                            .build())
                     .toList();
             if (!newEntities.isEmpty()) {
                 userEntitlementRepository.saveAllAndFlush(newEntities);
@@ -638,18 +609,16 @@ public class FirmAndUserEntitlementService {
         }
 
         String assignmentId = "ASN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        dataGroupAssignmentRepository.saveAndFlush(new DataGroupAssignmentEntity(
-                assignmentId,
-                targetType,
-                targetUserId,
-                targetFirmId,
-                group.id(),
-                null,
-                "MFE_ADMIN_GIDA",
-                "PENDING_APPROVAL",
-                caller.loginId(),
-                null
-        ));
+        dataGroupAssignmentRepository.saveAndFlush(DataGroupAssignmentEntity.builder()
+                .id(assignmentId)
+                .targetType(targetType)
+                .userId(targetUserId)
+                .externalFirm(targetFirmId)
+                .dataGroupId(group.id())
+                .assignedByRole("MFE_ADMIN_GIDA")
+                .status("PENDING_APPROVAL")
+                .makerId(caller.loginId())
+                .build());
 
         auditLogService.logAdminAction(
                 caller,
@@ -770,18 +739,18 @@ public class FirmAndUserEntitlementService {
         }
 
         String assignmentId = "ASN-SUB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        dataGroupAssignmentRepository.saveAndFlush(new DataGroupAssignmentEntity(
-                assignmentId,
-                "USER",
-                targetUser.loginId(),
-                callerFirm,
-                group.id(),
-                subsetJson,
-                "MFE_ADMIN_EXT",
-                status,
-                caller.loginId(),
-                checkerId
-        ));
+        dataGroupAssignmentRepository.saveAndFlush(DataGroupAssignmentEntity.builder()
+                .id(assignmentId)
+                .targetType("USER")
+                .userId(targetUser.loginId())
+                .externalFirm(callerFirm)
+                .dataGroupId(group.id())
+                .subsetItemIdsJson(subsetJson)
+                .assignedByRole("MFE_ADMIN_EXT")
+                .status(status)
+                .makerId(caller.loginId())
+                .checkerId(checkerId)
+                .build());
 
         auditLogService.logAdminAction(
                 caller,
@@ -841,14 +810,13 @@ public class FirmAndUserEntitlementService {
         for (String code : requestedSet) {
             UserEntitlementSummary existing = existingByCode.get(code);
             if (existing == null) {
-                toInsert.add(new UserEntitlementEntity(
-                        userId,
-                        firmId,
-                        defIdByCode.get(code),
-                        "PENDING_APPROVAL",
-                        makerId,
-                        null
-                ));
+                toInsert.add(UserEntitlementEntity.builder()
+                        .userId(userId)
+                        .firmId(firmId)
+                        .entitlementId(defIdByCode.get(code))
+                        .status("PENDING_APPROVAL")
+                        .makerId(makerId)
+                        .build());
             } else if ("PENDING_REVOKE".equals(existing.status())) {
                 userEntitlementRepository.updateStatusById(userId, existing.entitlementId(), "ACTIVE");
             }

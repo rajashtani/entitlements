@@ -6,6 +6,7 @@ import com.ias.entitlement.api.admin.DataGroupAdminService;
 import com.ias.entitlement.api.admin.RegionEvaluationService;
 import com.ias.entitlement.api.admin.UserFirmDirectoryService;
 import com.ias.entitlement.api.security.IasUserPrincipal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,21 +24,12 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/data-groups")
+@RequiredArgsConstructor
 public class DataGroupController {
 
     private final DataGroupAdminService dataGroupAdminService;
     private final RegionEvaluationService regionEvaluationService;
     private final UserFirmDirectoryService userFirmDirectoryService;
-
-    public DataGroupController(
-            DataGroupAdminService dataGroupAdminService,
-            RegionEvaluationService regionEvaluationService,
-            UserFirmDirectoryService userFirmDirectoryService
-    ) {
-        this.dataGroupAdminService = dataGroupAdminService;
-        this.regionEvaluationService = regionEvaluationService;
-        this.userFirmDirectoryService = userFirmDirectoryService;
-    }
 
     @GetMapping("/visibility-policy")
     public AdminDtos.DataGroupVisibilityPolicyDto getVisibilityPolicy(
