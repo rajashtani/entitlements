@@ -1,13 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminApiClient } from '../api/adminApi';
-import type {
-  DataGroup,
-  EntitlementDefinition,
-  FirmEntitlementsResponse,
-  FirmSummary,
-  PendingApprovalItem,
-  UserSearchResult,
-} from '../types/admin';
+import type { PendingApprovalItem, UserSearchResult } from '../types/admin';
 import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
 import { FirmUsersAndSubsetsWidget } from '../components/FirmUsersAndSubsetsWidget';
 import { ModalShell } from '../components/ModalShell';
@@ -37,13 +31,13 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
 }) => {
   const isReadOnly = mode === 'readonly';
 
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(
+    () => ['ext-workspace', externalFirm, loginId] as const,
+    [externalFirm, loginId]
+  );
+
   const [activeTab, setActiveTab] = useState<ExtAdminTabKey>('users');
-  const [firmSettings, setFirmSettings] = useState<FirmSummary | null>(null);
-  const [firmCeiling, setFirmCeiling] = useState<FirmEntitlementsResponse | null>(null);
-  const [firmGroups, setFirmGroups] = useState<DataGroup[]>([]);
-  const [firmUsers, setFirmUsers] = useState<UserSearchResult[]>([]);
-  const [catalog, setCatalog] = useState<EntitlementDefinition[]>([]);
-  const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalItem[]>([]);
 
   // Firm-wide MFE-local preferences (outside EEMS)
   const [savedReportDeliveryMode, setSavedReportDeliveryMode] =
@@ -54,65 +48,65 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
   // Modals
   const [confirmDisableUser, setConfirmDisableUser] = useState<UserSearchResult | null>(null);
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
-
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const loadRequestIdRef = useRef(0);
 
-  // Reset tab, modals, banner, cached tenant data, and local firm preference state when tenant firm changes
+  // Reset tab, modals, banner, and local firm preference state when tenant firm changes
   useEffect(() => {
     setActiveTab('users');
     setConfirmDisableUser(null);
     setSelectedApproval(null);
     setBanner(null);
-    setFirmSettings(null);
-    setFirmCeiling(null);
-    setFirmGroups([]);
-    setFirmUsers([]);
-    setCatalog([]);
-    setPendingApprovals([]);
-    setLoading(Boolean(externalFirm));
     setSavedReportDeliveryMode('EMAIL_PDF');
     setDraftReportDeliveryMode('EMAIL_PDF');
   }, [externalFirm]);
 
-  const loadFirmWorkspace = useCallback(async () => {
-    if (!externalFirm) return;
-    const requestId = ++loadRequestIdRef.current;
-    setLoading(true);
-    try {
-      const [settings, ceiling, groups, users, catRes, approvals] = await Promise.all([
-        api.getFirmSettings(externalFirm),
-        api.getFirmEntitlements(externalFirm),
-        api.listDataGroups(),
-        api.listFirmUsers(externalFirm),
-        api.getEntitlementCatalog(),
-        api.listPendingApprovals(),
-      ]);
-      if (requestId !== loadRequestIdRef.current) return;
-      setFirmSettings(settings);
-      setFirmCeiling(ceiling);
-      setFirmGroups(groups);
-      setFirmUsers(users);
-      setCatalog(catRes.entitlements);
-      setPendingApprovals(approvals);
-    } catch (err) {
-      if (requestId !== loadRequestIdRef.current) return;
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to load firm admin workspace',
-      });
-    } finally {
-      if (requestId === loadRequestIdRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [api, externalFirm]);
+  const {
+    data: workspaceData,
+    isLoading: loading,
+    error: loadError,
+  } = useQuery({
+    queryKey,
+    enabled: Boolean(externalFirm),
+    queryFn: async () => {
+      const [firmSettings, firmCeiling, firmGroups, firmUsers, catRes, pendingApprovals] =
+        await Promise.all([
+          api.getFirmSettings(externalFirm),
+          api.getFirmEntitlements(externalFirm),
+          api.listDataGroups(),
+          api.listFirmUsers(externalFirm),
+          api.getEntitlementCatalog(),
+          api.listPendingApprovals(),
+        ]);
+      return {
+        firmSettings,
+        firmCeiling,
+        firmGroups,
+        firmUsers,
+        catalog: catRes.entitlements,
+        pendingApprovals,
+      };
+    },
+  });
 
   useEffect(() => {
-    void loadFirmWorkspace();
-  }, [loadFirmWorkspace]);
+    if (loadError) {
+      setBanner({
+        type: 'error',
+        text: loadError instanceof Error ? loadError.message : 'Failed to load firm admin workspace',
+      });
+    }
+  }, [loadError]);
+
+  const firmSettings = workspaceData?.firmSettings ?? null;
+  const firmCeiling = workspaceData?.firmCeiling ?? null;
+  const firmGroups = workspaceData?.firmGroups ?? [];
+  const firmUsers = workspaceData?.firmUsers ?? [];
+  const catalog = workspaceData?.catalog ?? [];
+  const pendingApprovals = workspaceData?.pendingApprovals ?? [];
+
+  const loadFirmWorkspace = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey });
+  }, [queryClient, queryKey]);
 
   // Guard against remaining on Pending Approvals tab if GIDA disables 4-eyes for the firm
   useEffect(() => {
@@ -121,70 +115,78 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
     }
   }, [firmSettings, activeTab]);
 
-  const handleConfirmDisable = async () => {
-    if (isReadOnly || !confirmDisableUser) return;
-    setSubmitting(true);
-    setBanner(null);
-    try {
-      const res = await api.disableUser(confirmDisableUser.loginId);
+  const disableUserMutation = useMutation({
+    mutationFn: (userId: string) => api.disableUser(userId),
+    onMutate: () => setBanner(null),
+    onSuccess: async (res) => {
       setConfirmDisableUser(null);
       setBanner({
         type: 'success',
         text: `Proactively disabled '${res.userId}' from IAS portal access (is_disabled = true). All capabilities now fail-closed with USER_DISABLED_BY_FIRM_ADMIN.`,
       });
       await loadFirmWorkspace();
-    } catch (err) {
+    },
+    onError: (err) => {
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Failed to disable user',
       });
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    },
+  });
 
-  const handleApprove = async (recordId: string) => {
-    if (isReadOnly) return;
-    setSubmitting(true);
-    setBanner(null);
-    try {
-      const res = await api.approveRecord(recordId);
+  const approveMutation = useMutation({
+    mutationFn: (recordId: string) => api.approveRecord(recordId),
+    onMutate: () => setBanner(null),
+    onSuccess: async (res) => {
       setSelectedApproval(null);
       setBanner({
         type: 'success',
         text: `Approved '${res.recordId}' -> promoted to ACTIVE.`,
       });
       await loadFirmWorkspace();
-    } catch (err) {
+    },
+    onError: (err) => {
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Approval failed',
       });
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    },
+  });
 
-  const handleReject = async (recordId: string) => {
-    if (isReadOnly) return;
-    setSubmitting(true);
-    setBanner(null);
-    try {
-      const res = await api.rejectRecord(recordId);
+  const rejectMutation = useMutation({
+    mutationFn: (recordId: string) => api.rejectRecord(recordId),
+    onMutate: () => setBanner(null),
+    onSuccess: async (res) => {
       setSelectedApproval(null);
       setBanner({
         type: 'success',
         text: `Rejected pending request '${res.recordId}'.`,
       });
       await loadFirmWorkspace();
-    } catch (err) {
+    },
+    onError: (err) => {
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Rejection failed',
       });
-    } finally {
-      setSubmitting(false);
+    },
+  });
+
+  const submitting =
+    disableUserMutation.isPending || approveMutation.isPending || rejectMutation.isPending;
+
+  const handleConfirmDisable = () => {
+    if (!isReadOnly && confirmDisableUser) {
+      disableUserMutation.mutate(confirmDisableUser.loginId);
     }
+  };
+
+  const handleApprove = (recordId: string) => {
+    if (!isReadOnly) approveMutation.mutate(recordId);
+  };
+
+  const handleReject = (recordId: string) => {
+    if (!isReadOnly) rejectMutation.mutate(recordId);
   };
 
   const firmDisplayName = firmSettings?.firmName ?? externalFirm;

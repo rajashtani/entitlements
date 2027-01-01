@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminApiClient } from '../api/adminApi';
-import type {
-  DataGroup,
-  EntitlementDefinition,
-  PendingApprovalItem,
-} from '../types/admin';
+import type { PendingApprovalItem } from '../types/admin';
 import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
 import { DataGroupManagementWidget } from '../components/DataGroupManagementWidget';
 import { FirmSettingsWidget } from '../components/FirmSettingsWidget';
@@ -91,13 +88,11 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
   const policy = ROLE_POLICIES[role];
   const isApprovalsReadOnly = policy.tabs.approvals === 'readonly';
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(policy.defaultTab);
-  const [catalog, setCatalog] = useState<EntitlementDefinition[]>([]);
-  const [allGroups, setAllGroups] = useState<DataGroup[]>([]);
-  const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalItem[]>([]);
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(() => ['internal-workspace', role, loginId] as const, [role, loginId]);
 
+  const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(policy.defaultTab);
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Reset active tab and transient modal/banner state whenever persona role or loginId changes
@@ -111,80 +106,91 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
   const effectiveTab: WorkspaceTabKey =
     policy.tabs[activeTab] === 'hidden' ? policy.defaultTab : activeTab;
 
+  const { data: workspaceData, error: loadError } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const [catRes, allGroups, pendingApprovals] = await Promise.all([
+        api.getEntitlementCatalog(),
+        api.listDataGroups(),
+        api.listPendingApprovals(),
+      ]);
+      return { catalog: catRes.entitlements, allGroups, pendingApprovals };
+    },
+  });
+
+  useEffect(() => {
+    if (loadError) {
+      setBanner({
+        type: 'error',
+        text: loadError instanceof Error ? loadError.message : 'Failed to load workspace reference data',
+      });
+    }
+  }, [loadError]);
+
+  const catalog = workspaceData?.catalog ?? [];
+  const allGroups = workspaceData?.allGroups ?? [];
+  const pendingApprovals = workspaceData?.pendingApprovals ?? [];
+
   const activeGroups = useMemo(
     () => allGroups.filter((g) => g.status === 'ACTIVE'),
     [allGroups]
   );
 
   const loadReferenceData = useCallback(async () => {
-    try {
-      const [catRes, groupsRes, approvalsRes] = await Promise.all([
-        api.getEntitlementCatalog(),
-        api.listDataGroups(),
-        api.listPendingApprovals(),
-      ]);
-      setCatalog(catRes.entitlements);
-      setAllGroups(groupsRes);
-      setPendingApprovals(approvalsRes);
-    } catch (err) {
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to load workspace reference data',
-      });
-    }
-  }, [api]);
-
-  useEffect(() => {
-    void loadReferenceData();
-  }, [loadReferenceData]);
+    await queryClient.invalidateQueries({ queryKey });
+  }, [queryClient, queryKey]);
 
   const handleSelectTab = (tabKey: WorkspaceTabKey) => {
     if (policy.tabs[tabKey] === 'hidden') return;
     setActiveTab(tabKey);
   };
 
-  const handleApprove = async (recordId: string) => {
-    if (isApprovalsReadOnly) return;
-    setSubmitting(true);
-    setBanner(null);
-    try {
-      const res = await api.approveRecord(recordId);
+  const approveMutation = useMutation({
+    mutationFn: (recordId: string) => api.approveRecord(recordId),
+    onMutate: () => setBanner(null),
+    onSuccess: async (res) => {
       setSelectedApproval(null);
       setBanner({
         type: 'success',
         text: `Approved '${res.recordId}' -> atomically promoted to ACTIVE (logged to entitlement_audit_log).`,
       });
       await loadReferenceData();
-    } catch (err) {
+    },
+    onError: (err) => {
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Approval failed',
       });
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    },
+  });
 
-  const handleReject = async (recordId: string) => {
-    if (isApprovalsReadOnly) return;
-    setSubmitting(true);
-    setBanner(null);
-    try {
-      const res = await api.rejectRecord(recordId);
+  const rejectMutation = useMutation({
+    mutationFn: (recordId: string) => api.rejectRecord(recordId),
+    onMutate: () => setBanner(null),
+    onSuccess: async (res) => {
       setSelectedApproval(null);
       setBanner({
         type: 'success',
         text: `Rejected pending request '${res.recordId}'.`,
       });
       await loadReferenceData();
-    } catch (err) {
+    },
+    onError: (err) => {
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Rejection failed',
       });
-    } finally {
-      setSubmitting(false);
-    }
+    },
+  });
+
+  const submitting = approveMutation.isPending || rejectMutation.isPending;
+
+  const handleApprove = (recordId: string) => {
+    if (!isApprovalsReadOnly) approveMutation.mutate(recordId);
+  };
+
+  const handleReject = (recordId: string) => {
+    if (!isApprovalsReadOnly) rejectMutation.mutate(recordId);
   };
 
   return (

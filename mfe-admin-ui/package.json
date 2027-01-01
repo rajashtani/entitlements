@@ -10,6 +10,7 @@
     "preview": "vite preview --port 5174"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.109.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

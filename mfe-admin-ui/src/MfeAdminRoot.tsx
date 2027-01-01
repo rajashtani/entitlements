@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import { createAdminApiClient } from './api/adminApi';
 import { StatusBadge } from './components/StatusBadge';
@@ -71,6 +72,18 @@ export const MfeAdminRoot: React.FC<MfeAdminProps> = ({
   const canWriteAdmin = decisions['ui:action:admin:admin']?.allowed ?? normalizedRole !== 'IT_SUPPORT_RO';
   const canViewAdmin = decisions['ui:action:admin:view']?.allowed ?? Boolean(roleMeta);
 
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            refetchOnWindowFocus: false,
+          },
+        },
+      })
+  );
+
   const api = useMemo(
     () =>
       createAdminApiClient({
@@ -95,7 +108,8 @@ export const MfeAdminRoot: React.FC<MfeAdminProps> = ({
   }
 
   return (
-    <section className="space-y-5" data-testid="mfe-admin-root">
+    <QueryClientProvider client={queryClient}>
+      <section className="space-y-5" data-testid="mfe-admin-root">
       {/* Admin Context Banner */}
       <div
         className="rounded-xl border p-5 shadow-xs"
@@ -151,6 +165,7 @@ export const MfeAdminRoot: React.FC<MfeAdminProps> = ({
           mode={canWriteAdmin ? 'edit' : 'readonly'}
         />
       )}
-    </section>
+      </section>
+    </QueryClientProvider>
   );
 };

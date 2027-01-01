@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
@@ -14,8 +14,11 @@ import {
   getScopeMeta,
   isScopeCompatibleWithPolicy,
 } from '../utils/dataGroupPolicy';
+import { areStringSetsEqual } from '../utils/collections';
 import { DualListBuilder } from './DualListBuilder';
+import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
+import { UnsavedChangesBanner } from './UnsavedChangesBanner';
 import { WorkflowEntitlementGrid } from './WorkflowEntitlementGrid';
 
 export interface UserEntitlementDataGroupWidgetProps {
@@ -29,21 +32,8 @@ export interface UserEntitlementDataGroupWidgetProps {
 
 const MIN_CHARS = 3;
 const ISOLATED_INTERNAL_ROLES = new Set(['MFE_ADMIN_BIZ', 'MFE_ADMIN_GIDA', 'IT_SUPPORT_RO']);
-const DEFAULT_LEFT_PCT = 40;
-const MIN_LEFT_PCT = 25;
-const MAX_LEFT_PCT = 70;
 
 type UserDetailTab = 'data-groups' | 'fine-grained' | 'eems';
-
-function areStringSetsEqual(a: string[], b: string[]): boolean {
-  const setA = Array.from(new Set(a)).sort();
-  const setB = Array.from(new Set(b)).sort();
-  if (setA.length !== setB.length) return false;
-  for (let i = 0; i < setA.length; i += 1) {
-    if (setA[i] !== setB[i]) return false;
-  }
-  return true;
-}
 
 /**
  * Shared User Search + Entitlements & Data Groups widget.
@@ -86,11 +76,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  // Master-detail split & collapsible right panel state (in-memory)
-  const splitContainerRef = useRef<HTMLDivElement | null>(null);
-  const [leftWidthPct, setLeftWidthPct] = useState<number>(DEFAULT_LEFT_PCT);
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
@@ -412,165 +398,61 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
     [selectedUser, isDetailCollapsed, hasUnsavedChanges, loadUserDetails]
   );
 
-  const clampLeftPct = useCallback(
-    (pct: number) => Math.min(MAX_LEFT_PCT, Math.max(MIN_LEFT_PCT, pct)),
-    []
-  );
-
-  const updateSplitFromClientX = useCallback(
-    (clientX: number) => {
-      const container = splitContainerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const rawPct = ((clientX - rect.left) / rect.width) * 100;
-      setLeftWidthPct(clampLeftPct(rawPct));
-    },
-    [clampLeftPct]
-  );
-
-  const handleSplitterPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setIsDragging(true);
-      updateSplitFromClientX(e.clientX);
-    },
-    [updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      updateSplitFromClientX(e.clientX);
-    },
-    [isDragging, updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      setIsDragging(false);
-    },
-    [isDragging]
-  );
-
-  const handleSplitterKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      const step = e.shiftKey ? 5 : 2;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev - step));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev + step));
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        setLeftWidthPct(MIN_LEFT_PCT);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        setLeftWidthPct(MAX_LEFT_PCT);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        setIsDetailCollapsed((prev) => !prev);
-      }
-    },
-    [clampLeftPct]
-  );
-
   const hasDetailPane = Boolean(selectedUser || loadingDetail);
 
   return (
     <div className="space-y-4" data-testid="user-entitlement-dg-widget">
-      {/* Unsaved Changes Confirmation Banner (User Switch) */}
       {pendingUserSwitch && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-xs"
-        >
-          <span>
-            You have unsaved changes in{' '}
-            <strong>{dirtyTabNames.join(' and ')}</strong> for{' '}
-            <code className="font-mono font-semibold">{selectedUser?.loginId}</code>. Switch to{' '}
-            <code className="font-mono font-semibold">{pendingUserSwitch.loginId}</code> and discard
-            those edits?
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingUserSwitch(null)}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Stay
-            </button>
-            <button
-              type="button"
-              onClick={() => void loadUserDetails(pendingUserSwitch)}
-              className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
-            >
-              Discard &amp; Switch
-            </button>
-          </div>
-        </div>
+        <UnsavedChangesBanner
+          message={
+            <>
+              You have unsaved changes in <strong>{dirtyTabNames.join(' and ')}</strong> for{' '}
+              <code className="font-mono font-semibold">{selectedUser?.loginId}</code>. Switch to{' '}
+              <code className="font-mono font-semibold">{pendingUserSwitch.loginId}</code> and
+              discard those edits?
+            </>
+          }
+          confirmLabel="Discard & Switch"
+          onStay={() => setPendingUserSwitch(null)}
+          onConfirm={() => void loadUserDetails(pendingUserSwitch)}
+        />
       )}
 
-      {/* Unsaved Changes Confirmation Banner (Close Detail Panel) */}
       {pendingCloseConfirm && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-xs"
-        >
-          <span>
-            You have unsaved changes in{' '}
-            <strong>{dirtyTabNames.join(' and ')}</strong> for{' '}
-            <code className="font-mono font-semibold">{selectedUser?.loginId}</code>. Close the
-            details panel and discard those edits?
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingCloseConfirm(false)}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Stay
-            </button>
-            <button
-              type="button"
-              onClick={clearSelectedUser}
-              className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
-            >
-              Discard &amp; Close
-            </button>
-          </div>
-        </div>
+        <UnsavedChangesBanner
+          message={
+            <>
+              You have unsaved changes in <strong>{dirtyTabNames.join(' and ')}</strong> for{' '}
+              <code className="font-mono font-semibold">{selectedUser?.loginId}</code>. Close the
+              details panel and discard those edits?
+            </>
+          }
+          confirmLabel="Discard & Close"
+          onStay={() => setPendingCloseConfirm(false)}
+          onConfirm={clearSelectedUser}
+        />
       )}
 
-      {/* Master-Detail Split Workspace */}
-      <div
-        ref={splitContainerRef}
-        style={{ '--left-split-pct': `${leftWidthPct}%` } as React.CSSProperties}
-        className={`flex flex-col items-stretch ${
-          hasDetailPane ? 'gap-4 lg:flex-row lg:gap-0' : ''
-        } ${isDragging ? 'select-none' : ''}`}
-        data-testid="user-entitlement-split-container"
-      >
-        {/* LEFT PANE: Search Form & Persistent 8-Column Results Table */}
-        <div
-          className={`flex min-w-0 flex-col rounded-xl border p-5 shadow-xs ${
-            hasDetailPane && !isDetailCollapsed
-              ? 'w-full lg:max-h-[calc(100vh-12rem)] lg:w-[var(--left-split-pct)] lg:shrink-0'
-              : 'w-full flex-1'
-          }`}
-          style={{
-            backgroundColor: 'var(--org-surface-card)',
-            borderColor: 'var(--org-border-color)',
-          }}
-          data-testid="user-search-left-pane"
-        >
+      <MasterDetailSplitLayout
+        hasDetailPane={hasDetailPane}
+        isDetailCollapsed={isDetailCollapsed}
+        onCollapsedChange={setIsDetailCollapsed}
+        onRequestCloseDetail={handleRequestCloseDetail}
+        collapsedLabel={selectedUser?.loginId ?? ''}
+        hasUnsavedChanges={hasUnsavedChanges}
+        splitterAriaLabel="Resize user search and details panels"
+        expandAriaLabel="Expand user details panel"
+        expandTitle="Expand user details"
+        closeAriaLabel="Close user details panel"
+        closeTitle="Close user details"
+        containerTestId="user-entitlement-split-container"
+        leftPaneTestId="user-search-left-pane"
+        splitterTestId="user-detail-splitter"
+        collapsedRailTestId="user-detail-collapsed-rail"
+        expandBtnTestId="expand-user-detail-btn"
+        closeCollapsedBtnTestId="close-collapsed-user-detail-btn"
+        leftPane={
+          <>
           <form onSubmit={(e) => void executeSearch(e)} className="shrink-0 space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Search Users by Login ID, First Name, Last Name, Email, or Firm Name (Min 3 Chars)
@@ -685,106 +567,12 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
               )}
             </div>
           )}
-        </div>
-
-        {/* VERTICAL SPLITTER HANDLE (Desktop lg+ when detail panel is open & expanded) */}
-        {hasDetailPane && !isDetailCollapsed && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize user search and details panels"
-            aria-valuenow={Math.round(leftWidthPct)}
-            aria-valuemin={MIN_LEFT_PCT}
-            aria-valuemax={MAX_LEFT_PCT}
-            tabIndex={0}
-            title="Drag to resize panels (double-click to reset)"
-            data-testid="user-detail-splitter"
-            onPointerDown={handleSplitterPointerDown}
-            onPointerMove={handleSplitterPointerMove}
-            onPointerUp={handleSplitterPointerUp}
-            onPointerCancel={handleSplitterPointerUp}
-            onDoubleClick={() => setLeftWidthPct(DEFAULT_LEFT_PCT)}
-            onKeyDown={handleSplitterKeyDown}
-            className="group relative hidden w-4 shrink-0 cursor-col-resize items-center justify-center focus:outline-none lg:flex"
-          >
-            {/* Full-height subtle guide line */}
-            <div
-              className={`h-full w-px transition-colors ${
-                isDragging
-                  ? 'bg-indigo-500'
-                  : 'bg-slate-200 group-hover:bg-indigo-400 group-focus-visible:bg-indigo-500'
-              }`}
-            />
-            {/* Center pill grip */}
-            <div
-              className={`absolute flex h-10 w-2.5 items-center justify-center rounded-full border shadow-2xs transition-colors ${
-                isDragging
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                  : 'border-slate-300 bg-white text-slate-400 group-hover:border-indigo-400 group-hover:text-indigo-600 group-focus-visible:border-indigo-500 group-focus-visible:ring-2 group-focus-visible:ring-indigo-500/30'
-              }`}
-            >
-              <span className="h-4 w-0.5 rounded-full bg-current" />
-            </div>
-          </div>
-        )}
-
-        {/* RIGHT PANE: Collapsed Vertical Rail */}
-        {hasDetailPane && isDetailCollapsed && (
-          <div
-            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 shadow-xs lg:ml-3 lg:w-11 lg:shrink-0 lg:flex-col lg:justify-start lg:px-1.5 lg:py-3"
-            style={{
-              backgroundColor: 'var(--org-surface-card)',
-              borderColor: 'var(--org-border-color)',
-            }}
-            data-testid="user-detail-collapsed-rail"
-          >
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              aria-expanded={false}
-              aria-label="Expand user details panel"
-              title="Expand user details"
-              data-testid="expand-user-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              &laquo;
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              title={`Expand details for ${selectedUser?.loginId ?? ''}${
-                hasUnsavedChanges ? ' (unsaved changes)' : ''
-              }`}
-              className="flex flex-1 items-center gap-2 overflow-hidden py-1 text-left lg:flex-col lg:py-2"
-            >
-              {hasUnsavedChanges && (
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 ring-2 ring-amber-100"
-                  title="Unsaved changes"
-                  aria-label="Unsaved changes"
-                />
-              )}
-              <span className="truncate font-mono text-xs font-semibold text-slate-700 lg:max-h-56 lg:[writing-mode:vertical-rl]">
-                {selectedUser?.loginId}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRequestCloseDetail}
-              aria-label="Close user details panel"
-              title="Close user details"
-              data-testid="close-collapsed-user-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm font-semibold text-slate-400 transition hover:bg-rose-50 hover:text-rose-700"
-            >
-              &times;
-            </button>
-          </div>
-        )}
-
+          </>
+        }
+        rightPane={
+          <>
         {/* RIGHT PANE: Expanded Loading State */}
-        {loadingDetail && !isDetailCollapsed && (
+        {loadingDetail && (
           <div
             className="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-xl border p-5 text-xs text-slate-500 shadow-xs"
             style={{
@@ -1271,7 +1059,9 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
             </div>
           </div>
         )}
-      </div>
+          </>
+        }
+      />
     </div>
   );
 };

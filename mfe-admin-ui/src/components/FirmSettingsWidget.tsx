@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
@@ -14,8 +14,11 @@ import {
   getScopeMeta,
   isScopeCompatibleWithPolicy,
 } from '../utils/dataGroupPolicy';
+import { areStringSetsEqual } from '../utils/collections';
 import { DualListBuilder } from './DualListBuilder';
+import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
+import { UnsavedChangesBanner } from './UnsavedChangesBanner';
 import { WorkflowEntitlementGrid } from './WorkflowEntitlementGrid';
 
 export interface FirmSettingsWidgetProps {
@@ -28,21 +31,8 @@ export interface FirmSettingsWidgetProps {
 }
 
 const MIN_CHARS = 3;
-const DEFAULT_LEFT_PCT = 40;
-const MIN_LEFT_PCT = 25;
-const MAX_LEFT_PCT = 70;
 
 type FirmDetailTab = 'ceiling' | 'data-groups' | 'settings';
-
-function areStringSetsEqual(a: string[], b: string[]): boolean {
-  const setA = Array.from(new Set(a)).sort();
-  const setB = Array.from(new Set(b)).sort();
-  if (setA.length !== setB.length) return false;
-  for (let i = 0; i < setA.length; i += 1) {
-    if (setA[i] !== setB[i]) return false;
-  }
-  return true;
-}
 
 function formatUpdatedAt(iso: string | null): string | null {
   if (!iso) return null;
@@ -94,11 +84,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  // Master-detail split & collapsible right panel state (in-memory)
-  const splitContainerRef = useRef<HTMLDivElement | null>(null);
-  const [leftWidthPct, setLeftWidthPct] = useState<number>(DEFAULT_LEFT_PCT);
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
@@ -464,166 +450,62 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
     [selectedFirm, isDetailCollapsed, hasUnsavedChanges, loadFirmDetails]
   );
 
-  const clampLeftPct = useCallback(
-    (pct: number) => Math.min(MAX_LEFT_PCT, Math.max(MIN_LEFT_PCT, pct)),
-    []
-  );
-
-  const updateSplitFromClientX = useCallback(
-    (clientX: number) => {
-      const container = splitContainerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const rawPct = ((clientX - rect.left) / rect.width) * 100;
-      setLeftWidthPct(clampLeftPct(rawPct));
-    },
-    [clampLeftPct]
-  );
-
-  const handleSplitterPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setIsDragging(true);
-      updateSplitFromClientX(e.clientX);
-    },
-    [updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      updateSplitFromClientX(e.clientX);
-    },
-    [isDragging, updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      setIsDragging(false);
-    },
-    [isDragging]
-  );
-
-  const handleSplitterKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      const step = e.shiftKey ? 5 : 2;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev - step));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev + step));
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        setLeftWidthPct(MIN_LEFT_PCT);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        setLeftWidthPct(MAX_LEFT_PCT);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        setIsDetailCollapsed((prev) => !prev);
-      }
-    },
-    [clampLeftPct]
-  );
-
   const hasDetailPane = Boolean(selectedFirm || loadingDetail);
   const formattedUpdatedAt = selectedFirm ? formatUpdatedAt(selectedFirm.updatedAt) : null;
 
   return (
     <div className="space-y-4" data-testid="firm-settings-widget">
-      {/* Unsaved Changes Confirmation Banner (Firm Switch) */}
       {pendingFirmSwitch && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-xs"
-        >
-          <span>
-            You have unsaved changes in{' '}
-            <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
-            <code className="font-mono font-semibold">{selectedFirm?.firmId}</code>. Switch to{' '}
-            <code className="font-mono font-semibold">{pendingFirmSwitch.firmId}</code> and discard
-            those edits?
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingFirmSwitch(null)}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Stay
-            </button>
-            <button
-              type="button"
-              onClick={() => void loadFirmDetails(pendingFirmSwitch)}
-              className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
-            >
-              Discard &amp; Switch
-            </button>
-          </div>
-        </div>
+        <UnsavedChangesBanner
+          message={
+            <>
+              You have unsaved changes in <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
+              <code className="font-mono font-semibold">{selectedFirm?.firmId}</code>. Switch to{' '}
+              <code className="font-mono font-semibold">{pendingFirmSwitch.firmId}</code> and
+              discard those edits?
+            </>
+          }
+          confirmLabel="Discard & Switch"
+          onStay={() => setPendingFirmSwitch(null)}
+          onConfirm={() => void loadFirmDetails(pendingFirmSwitch)}
+        />
       )}
 
-      {/* Unsaved Changes Confirmation Banner (Close Detail Panel) */}
       {pendingCloseConfirm && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-xs"
-        >
-          <span>
-            You have unsaved changes in{' '}
-            <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
-            <code className="font-mono font-semibold">{selectedFirm?.firmId}</code>. Close the
-            details panel and discard those edits?
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingCloseConfirm(false)}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Stay
-            </button>
-            <button
-              type="button"
-              onClick={clearSelectedFirm}
-              className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
-            >
-              Discard &amp; Close
-            </button>
-          </div>
-        </div>
+        <UnsavedChangesBanner
+          message={
+            <>
+              You have unsaved changes in <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
+              <code className="font-mono font-semibold">{selectedFirm?.firmId}</code>. Close the
+              details panel and discard those edits?
+            </>
+          }
+          confirmLabel="Discard & Close"
+          onStay={() => setPendingCloseConfirm(false)}
+          onConfirm={clearSelectedFirm}
+        />
       )}
 
-      {/* Master-Detail Split Workspace */}
-      <div
-        ref={splitContainerRef}
-        style={{ '--left-split-pct': `${leftWidthPct}%` } as React.CSSProperties}
-        className={`flex flex-col items-stretch ${
-          hasDetailPane ? 'gap-4 lg:flex-row lg:gap-0' : ''
-        } ${isDragging ? 'select-none' : ''}`}
-        data-testid="firm-settings-split-container"
-      >
-        {/* LEFT PANE: Search Form & Persistent 6-Column Results Table */}
-        <div
-          className={`flex min-w-0 flex-col rounded-xl border p-5 shadow-xs ${
-            hasDetailPane && !isDetailCollapsed
-              ? 'w-full lg:max-h-[calc(100vh-12rem)] lg:w-[var(--left-split-pct)] lg:shrink-0'
-              : 'w-full flex-1'
-          }`}
-          style={{
-            backgroundColor: 'var(--org-surface-card)',
-            borderColor: 'var(--org-border-color)',
-          }}
-          data-testid="firm-search-left-pane"
-        >
+      <MasterDetailSplitLayout
+        hasDetailPane={hasDetailPane}
+        isDetailCollapsed={isDetailCollapsed}
+        onCollapsedChange={setIsDetailCollapsed}
+        onRequestCloseDetail={handleRequestCloseDetail}
+        collapsedLabel={selectedFirm?.firmId ?? ''}
+        hasUnsavedChanges={hasUnsavedChanges}
+        splitterAriaLabel="Resize firm search and details panels"
+        expandAriaLabel="Expand firm details panel"
+        expandTitle="Expand firm details"
+        closeAriaLabel="Close firm details panel"
+        closeTitle="Close firm details"
+        containerTestId="firm-settings-split-container"
+        leftPaneTestId="firm-search-left-pane"
+        splitterTestId="firm-detail-splitter"
+        collapsedRailTestId="firm-detail-collapsed-rail"
+        expandBtnTestId="expand-firm-detail-btn"
+        closeCollapsedBtnTestId="close-collapsed-firm-detail-btn"
+        leftPane={
+          <>
           <form onSubmit={(e) => void executeSearch(e)} className="shrink-0 space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Search External Client Firms by Firm ID or Firm Name (Min 3 Chars)
@@ -723,106 +605,12 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
               )}
             </div>
           )}
-        </div>
-
-        {/* VERTICAL SPLITTER HANDLE (Desktop lg+ when detail panel is open & expanded) */}
-        {hasDetailPane && !isDetailCollapsed && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize firm search and details panels"
-            aria-valuenow={Math.round(leftWidthPct)}
-            aria-valuemin={MIN_LEFT_PCT}
-            aria-valuemax={MAX_LEFT_PCT}
-            tabIndex={0}
-            title="Drag to resize panels (double-click to reset)"
-            data-testid="firm-detail-splitter"
-            onPointerDown={handleSplitterPointerDown}
-            onPointerMove={handleSplitterPointerMove}
-            onPointerUp={handleSplitterPointerUp}
-            onPointerCancel={handleSplitterPointerUp}
-            onDoubleClick={() => setLeftWidthPct(DEFAULT_LEFT_PCT)}
-            onKeyDown={handleSplitterKeyDown}
-            className="group relative hidden w-4 shrink-0 cursor-col-resize items-center justify-center focus:outline-none lg:flex"
-          >
-            {/* Full-height subtle guide line */}
-            <div
-              className={`h-full w-px transition-colors ${
-                isDragging
-                  ? 'bg-indigo-500'
-                  : 'bg-slate-200 group-hover:bg-indigo-400 group-focus-visible:bg-indigo-500'
-              }`}
-            />
-            {/* Center pill grip */}
-            <div
-              className={`absolute flex h-10 w-2.5 items-center justify-center rounded-full border shadow-2xs transition-colors ${
-                isDragging
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                  : 'border-slate-300 bg-white text-slate-400 group-hover:border-indigo-400 group-hover:text-indigo-600 group-focus-visible:border-indigo-500 group-focus-visible:ring-2 group-focus-visible:ring-indigo-500/30'
-              }`}
-            >
-              <span className="h-4 w-0.5 rounded-full bg-current" />
-            </div>
-          </div>
-        )}
-
-        {/* RIGHT PANE: Collapsed Vertical Rail */}
-        {hasDetailPane && isDetailCollapsed && (
-          <div
-            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 shadow-xs lg:ml-3 lg:w-11 lg:shrink-0 lg:flex-col lg:justify-start lg:px-1.5 lg:py-3"
-            style={{
-              backgroundColor: 'var(--org-surface-card)',
-              borderColor: 'var(--org-border-color)',
-            }}
-            data-testid="firm-detail-collapsed-rail"
-          >
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              aria-expanded={false}
-              aria-label="Expand firm details panel"
-              title="Expand firm details"
-              data-testid="expand-firm-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              &laquo;
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              title={`Expand details for ${selectedFirm?.firmId ?? ''}${
-                hasUnsavedChanges ? ' (unsaved changes)' : ''
-              }`}
-              className="flex flex-1 items-center gap-2 overflow-hidden py-1 text-left lg:flex-col lg:py-2"
-            >
-              {hasUnsavedChanges && (
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 ring-2 ring-amber-100"
-                  title="Unsaved changes"
-                  aria-label="Unsaved changes"
-                />
-              )}
-              <span className="truncate font-mono text-xs font-semibold text-slate-700 lg:max-h-56 lg:[writing-mode:vertical-rl]">
-                {selectedFirm?.firmId}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRequestCloseDetail}
-              aria-label="Close firm details panel"
-              title="Close firm details"
-              data-testid="close-collapsed-firm-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm font-semibold text-slate-400 transition hover:bg-rose-50 hover:text-rose-700"
-            >
-              &times;
-            </button>
-          </div>
-        )}
-
+          </>
+        }
+        rightPane={
+          <>
         {/* RIGHT PANE: Expanded Loading State */}
-        {loadingDetail && !isDetailCollapsed && (
+        {loadingDetail && (
           <div
             className="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-xl border p-5 text-xs text-slate-500 shadow-xs"
             style={{
@@ -1326,7 +1114,9 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
             </div>
           </div>
         )}
-      </div>
+          </>
+        }
+      />
     </div>
   );
 };

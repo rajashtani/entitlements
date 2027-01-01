@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AdminApiClient } from '../api/adminApi';
 import type {
   DataGroup,
@@ -21,8 +21,11 @@ import {
   DataGroupEntityTab,
   getEntityMeta,
 } from './DataGroupEntityTab';
+import { areStringSetsEqual } from '../utils/collections';
 import { DataGroupOverviewTab } from './DataGroupOverviewTab';
+import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
+import { UnsavedChangesBanner } from './UnsavedChangesBanner';
 
 export interface DataGroupManagementWidgetProps {
   api: AdminApiClient;
@@ -32,9 +35,6 @@ export interface DataGroupManagementWidgetProps {
 }
 
 const MIN_CHARS = 3;
-const DEFAULT_LEFT_PCT = 42;
-const MIN_LEFT_PCT = 25;
-const MAX_LEFT_PCT = 70;
 
 type PanelMode = 'closed' | 'detail' | 'create';
 type DetailTab = 'overview' | StaticDataType;
@@ -52,16 +52,6 @@ type PendingTransition =
   | { kind: 'select'; group: DataGroup }
   | { kind: 'create' }
   | { kind: 'close' };
-
-function areStringSetsEqual(a: string[], b: string[]): boolean {
-  const setA = Array.from(new Set(a)).sort();
-  const setB = Array.from(new Set(b)).sort();
-  if (setA.length !== setB.length) return false;
-  for (let i = 0; i < setA.length; i += 1) {
-    if (setA[i] !== setB[i]) return false;
-  }
-  return true;
-}
 
 function groupItemIdsByType(items: DataGroupItem[]): Record<StaticDataType, string[]> {
   const grouped: Record<StaticDataType, string[]> = {
@@ -177,11 +167,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const [pendingTransition, setPendingTransition] = useState<PendingTransition | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Split pane & collapsible right rail state
-  const splitContainerRef = useRef<HTMLDivElement | null>(null);
-  const [leftWidthPct, setLeftWidthPct] = useState<number>(DEFAULT_LEFT_PCT);
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
@@ -737,76 +723,6 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     [isReadOnly]
   );
 
-  // Resizable splitter handlers
-  const clampLeftPct = useCallback(
-    (pct: number) => Math.min(MAX_LEFT_PCT, Math.max(MIN_LEFT_PCT, pct)),
-    []
-  );
-
-  const updateSplitFromClientX = useCallback(
-    (clientX: number) => {
-      const container = splitContainerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      setLeftWidthPct(clampLeftPct(((clientX - rect.left) / rect.width) * 100));
-    },
-    [clampLeftPct]
-  );
-
-  const handleSplitterPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setIsDragging(true);
-      updateSplitFromClientX(e.clientX);
-    },
-    [updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      updateSplitFromClientX(e.clientX);
-    },
-    [isDragging, updateSplitFromClientX]
-  );
-
-  const handleSplitterPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      setIsDragging(false);
-    },
-    [isDragging]
-  );
-
-  const handleSplitterKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      const step = e.shiftKey ? 5 : 2;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev - step));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setLeftWidthPct((prev) => clampLeftPct(prev + step));
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        setLeftWidthPct(MIN_LEFT_PCT);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        setLeftWidthPct(MAX_LEFT_PCT);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        setIsDetailCollapsed((prev) => !prev);
-      }
-    },
-    [clampLeftPct]
-  );
-
   const hasDetailPane = panelMode !== 'closed';
   const currentEntityLabel =
     panelMode === 'create'
@@ -902,66 +818,51 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
         </div>
       )}
 
-      {/* Unsaved Changes Confirmation Banner */}
       {pendingTransition && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-xs"
-        >
-          <span>
-            You have unsaved changes in <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
-            <strong>{currentEntityLabel}</strong>.{' '}
-            {pendingTransition.kind === 'select' ? (
-              <>
-                Switch to <strong>{pendingTransition.group.name}</strong> and discard those edits?
-              </>
-            ) : pendingTransition.kind === 'create' ? (
-              <>Start a new Data Group and discard those edits?</>
-            ) : (
-              <>Close the details panel and discard those edits?</>
-            )}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingTransition(null)}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Stay
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmPendingTransition}
-              className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
-            >
-              {pendingTransition.kind === 'close' ? 'Discard & Close' : 'Discard & Switch'}
-            </button>
-          </div>
-        </div>
+        <UnsavedChangesBanner
+          message={
+            <>
+              You have unsaved changes in <strong>{dirtyTabNames.join(', ')}</strong> for{' '}
+              <strong>{currentEntityLabel}</strong>.{' '}
+              {pendingTransition.kind === 'select' ? (
+                <>
+                  Switch to <strong>{pendingTransition.group.name}</strong> and discard those edits?
+                </>
+              ) : pendingTransition.kind === 'create' ? (
+                <>Start a new Data Group and discard those edits?</>
+              ) : (
+                <>Close the details panel and discard those edits?</>
+              )}
+            </>
+          }
+          confirmLabel={pendingTransition.kind === 'close' ? 'Discard & Close' : 'Discard & Switch'}
+          onStay={() => setPendingTransition(null)}
+          onConfirm={handleConfirmPendingTransition}
+        />
       )}
 
-      {/* Master-Detail Split Workspace */}
-      <div
-        ref={splitContainerRef}
-        style={{ '--left-split-pct': `${leftWidthPct}%` } as React.CSSProperties}
-        className={`flex flex-col items-stretch ${
-          hasDetailPane ? 'gap-4 lg:flex-row lg:gap-0' : ''
-        } ${isDragging ? 'select-none' : ''}`}
-        data-testid="data-group-split-container"
-      >
-        {/* LEFT PANE: Unified Search Form & Persistent Results Table */}
-        <div
-          className={`flex min-w-0 flex-col rounded-xl border p-5 shadow-xs ${
-            hasDetailPane && !isDetailCollapsed
-              ? 'w-full lg:max-h-[calc(100vh-12rem)] lg:w-[var(--left-split-pct)] lg:shrink-0'
-              : 'w-full flex-1'
-          }`}
-          style={{
-            backgroundColor: 'var(--org-surface-card)',
-            borderColor: 'var(--org-border-color)',
-          }}
-          data-testid="data-group-search-left-pane"
-        >
+      <MasterDetailSplitLayout
+        hasDetailPane={hasDetailPane}
+        isDetailCollapsed={isDetailCollapsed}
+        onCollapsedChange={setIsDetailCollapsed}
+        onRequestCloseDetail={handleRequestClosePanel}
+        collapsedLabel={currentEntityLabel}
+        collapsedLabelMono={false}
+        hasUnsavedChanges={hasUnsavedChanges}
+        defaultLeftPct={42}
+        splitterAriaLabel="Resize Data Group search and details panels"
+        expandAriaLabel="Expand Data Group details panel"
+        expandTitle="Expand Data Group details"
+        closeAriaLabel="Close Data Group details panel"
+        closeTitle="Close Data Group details"
+        containerTestId="data-group-split-container"
+        leftPaneTestId="data-group-search-left-pane"
+        splitterTestId="data-group-detail-splitter"
+        collapsedRailTestId="data-group-detail-collapsed-rail"
+        expandBtnTestId="expand-data-group-detail-btn"
+        closeCollapsedBtnTestId="close-collapsed-data-group-detail-btn"
+        leftPane={
+          <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-slate-900">Data Groups</h3>
             {!isReadOnly && (
@@ -1080,95 +981,10 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
               )}
             </div>
           )}
-        </div>
-
-        {/* VERTICAL SPLITTER HANDLE */}
-        {hasDetailPane && !isDetailCollapsed && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize Data Group search and details panels"
-            aria-valuenow={Math.round(leftWidthPct)}
-            aria-valuemin={MIN_LEFT_PCT}
-            aria-valuemax={MAX_LEFT_PCT}
-            tabIndex={0}
-            title="Drag to resize panels (double-click to reset)"
-            data-testid="data-group-detail-splitter"
-            onPointerDown={handleSplitterPointerDown}
-            onPointerMove={handleSplitterPointerMove}
-            onPointerUp={handleSplitterPointerUp}
-            onPointerCancel={handleSplitterPointerUp}
-            onDoubleClick={() => setLeftWidthPct(DEFAULT_LEFT_PCT)}
-            onKeyDown={handleSplitterKeyDown}
-            className="group relative hidden w-4 shrink-0 cursor-col-resize items-center justify-center focus:outline-none lg:flex"
-          >
-            <div
-              className={`h-full w-px transition-colors ${
-                isDragging
-                  ? 'bg-indigo-500'
-                  : 'bg-slate-200 group-hover:bg-indigo-400 group-focus-visible:bg-indigo-500'
-              }`}
-            />
-            <div
-              className={`absolute flex h-10 w-2.5 items-center justify-center rounded-full border shadow-2xs transition-colors ${
-                isDragging
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                  : 'border-slate-300 bg-white text-slate-400 group-hover:border-indigo-400 group-hover:text-indigo-600'
-              }`}
-            >
-              <span className="h-4 w-0.5 rounded-full bg-current" />
-            </div>
-          </div>
-        )}
-
-        {/* RIGHT PANE: Collapsed Vertical Rail */}
-        {hasDetailPane && isDetailCollapsed && (
-          <div
-            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 shadow-xs lg:ml-3 lg:w-11 lg:shrink-0 lg:flex-col lg:justify-start lg:px-1.5 lg:py-3"
-            style={{
-              backgroundColor: 'var(--org-surface-card)',
-              borderColor: 'var(--org-border-color)',
-            }}
-            data-testid="data-group-detail-collapsed-rail"
-          >
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              aria-expanded={false}
-              aria-label="Expand Data Group details panel"
-              title="Expand Data Group details"
-              data-testid="expand-data-group-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              &laquo;
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsDetailCollapsed(false)}
-              className="flex flex-1 items-center gap-2 overflow-hidden py-1 text-left lg:flex-col lg:py-2"
-            >
-              {hasUnsavedChanges && (
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 ring-2 ring-amber-100"
-                  title="Unsaved changes"
-                />
-              )}
-              <span className="truncate text-xs font-semibold text-slate-700 lg:max-h-56 lg:[writing-mode:vertical-rl]">
-                {currentEntityLabel}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRequestClosePanel}
-              aria-label="Close Data Group details panel"
-              title="Close Data Group details"
-              data-testid="close-collapsed-data-group-detail-btn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm font-semibold text-slate-400 transition hover:bg-rose-50 hover:text-rose-700"
-            >
-              &times;
-            </button>
-          </div>
-        )}
+          </>
+        }
+        rightPane={
+          <>
 
         {/* RIGHT PANE: Expanded Selected / Create Data Group Details (4 Independent Tabs) */}
         {hasDetailPane && !isDetailCollapsed && displayedConfig && (
@@ -1462,7 +1278,9 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
             )}
           </form>
         )}
-      </div>
+          </>
+        }
+      />
     </div>
   );
 };
