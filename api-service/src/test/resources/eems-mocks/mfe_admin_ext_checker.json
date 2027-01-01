@@ -1,0 +1,14 @@
+{
+  "headers": {
+    "UserType": "External",
+    "ExternalFirm": "Global_Issuer_PLC",
+    "Region": "EMEA",
+    "Application": "IAS",
+    "Product": ["Bond", "MTN", "Commercial_Paper"],
+    "Role": "MFE_ADMIN_EXT",
+    "Groups": ["mfe_admin_ext"]
+  },
+  "entitlements": {
+    "MFE_Admin": ["Admin"]
+  }
+}
