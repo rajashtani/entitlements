@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import { createAdminApiClient } from './api/adminApi';
+import { ToastProvider } from './components/FloatingToast';
 import { StatusBadge } from './components/StatusBadge';
 import { ExtAdminView } from './views/ExtAdminView';
 import { InternalAdminWorkspace } from './views/InternalAdminWorkspace';
@@ -109,8 +110,10 @@ export const MfeAdminRoot: React.FC<MfeAdminProps> = ({
 
   return (
     <QueryClientProvider client={queryClient}>
-      <section className="space-y-5" data-testid="mfe-admin-root">
-      {/* Admin Context Banner */}
+      <section className="relative" data-testid="mfe-admin-root">
+        <ToastProvider>
+          <div className="space-y-5">
+            {/* Admin Context Banner */}
       <div
         className="rounded-xl border p-5 shadow-xs"
         style={{
@@ -165,6 +168,8 @@ export const MfeAdminRoot: React.FC<MfeAdminProps> = ({
           mode={canWriteAdmin ? 'edit' : 'readonly'}
         />
       )}
+          </div>
+        </ToastProvider>
       </section>
     </QueryClientProvider>
   );

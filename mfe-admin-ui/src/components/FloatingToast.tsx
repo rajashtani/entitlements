@@ -1,8 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface ToastMessage {
   type: 'success' | 'error';
   text: string;
+  testId?: string;
+  durationMs?: number;
 }
 
 export interface FloatingToastProps {
@@ -12,9 +14,26 @@ export interface FloatingToastProps {
   testId?: string;
 }
 
+interface ToastContextValue {
+  showToast: (toast: ToastMessage) => void;
+  dismissToast: () => void;
+}
+
+const ToastContext = createContext<ToastContextValue>({
+  showToast: () => {},
+  dismissToast: () => {},
+});
+
 /**
- * Bottom-right floating toast notification with auto-dismiss and manual close.
- * Prevents layout shift for panel/modal-closing actions (delete, deactivate, approve, reject).
+ * Access the MFE-scoped top-right floating toast from any child view or widget.
+ */
+export function useToast(): ToastContextValue {
+  return useContext(ToastContext);
+}
+
+/**
+ * Toast card with auto-dismiss and manual close button.
+ * Rendered inside ToastProvider's host-agnostic zero-height sticky top-right overlay.
  */
 export const FloatingToast: React.FC<FloatingToastProps> = ({
   toast,
@@ -22,19 +41,21 @@ export const FloatingToast: React.FC<FloatingToastProps> = ({
   durationMs = 5000,
   testId,
 }) => {
+  const effectiveDuration = toast?.durationMs ?? durationMs;
+
   useEffect(() => {
-    if (!toast || durationMs <= 0) return;
-    const timer = window.setTimeout(onDismiss, durationMs);
+    if (!toast || effectiveDuration <= 0) return;
+    const timer = window.setTimeout(onDismiss, effectiveDuration);
     return () => window.clearTimeout(timer);
-  }, [toast, durationMs, onDismiss]);
+  }, [toast, effectiveDuration, onDismiss]);
 
   if (!toast) return null;
 
   return (
     <div
       role={toast.type === 'error' ? 'alert' : 'status'}
-      data-testid={testId}
-      className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
+      data-testid={toast.testId ?? testId}
+      className={`pointer-events-auto flex max-w-md items-start gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
         toast.type === 'success'
           ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
           : 'border-rose-200 bg-rose-50 text-rose-950'
@@ -60,5 +81,41 @@ export const FloatingToast: React.FC<FloatingToastProps> = ({
         &times;
       </button>
     </div>
+  );
+};
+
+/**
+ * Provides a single MFE-scoped top-right floating toast anchored via a zero-height
+ * sticky container so it automatically clears any host portal header without shifting layout.
+ * Hosts with fixed/sticky top bars can optionally set `--org-header-height`.
+ */
+export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const showToast = useCallback((next: ToastMessage) => {
+    setToast(next);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  const value = useMemo(
+    () => ({ showToast, dismissToast }),
+    [showToast, dismissToast]
+  );
+
+  return (
+    <ToastContext.Provider value={value}>
+      <div
+        className="pointer-events-none sticky z-[60] flex h-0 justify-end overflow-visible pr-1"
+        style={{ top: 'calc(var(--org-header-height, 0px) + 0.75rem)' }}
+      >
+        <div className="pt-1">
+          <FloatingToast toast={toast} onDismiss={dismissToast} />
+        </div>
+      </div>
+      {children}
+    </ToastContext.Provider>
   );
 };

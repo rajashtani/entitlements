@@ -4,7 +4,7 @@ import type { AdminApiClient } from '../api/adminApi';
 import type { PendingApprovalItem, UserSearchResult } from '../types/admin';
 import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
 import { FirmUsersAndSubsetsWidget } from '../components/FirmUsersAndSubsetsWidget';
-import { FloatingToast, type ToastMessage } from '../components/FloatingToast';
+import { useToast } from '../components/FloatingToast';
 import { ModalShell } from '../components/ModalShell';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -49,18 +49,17 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
   // Modals
   const [confirmDisableUser, setConfirmDisableUser] = useState<UserSearchResult | null>(null);
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
-  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [approvalToast, setApprovalToast] = useState<ToastMessage | null>(null);
+  const { showToast, dismissToast } = useToast();
 
-  // Reset tab, modals, banner, and local firm preference state when tenant firm changes
+  // Reset tab, modals, toast, and local firm preference state when tenant firm changes
   useEffect(() => {
     setActiveTab('users');
     setConfirmDisableUser(null);
     setSelectedApproval(null);
-    setBanner(null);
+    dismissToast();
     setSavedReportDeliveryMode('EMAIL_PDF');
     setDraftReportDeliveryMode('EMAIL_PDF');
-  }, [externalFirm]);
+  }, [externalFirm, dismissToast]);
 
   const {
     data: workspaceData,
@@ -92,12 +91,13 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
 
   useEffect(() => {
     if (loadError) {
-      setBanner({
+      showToast({
         type: 'error',
         text: loadError instanceof Error ? loadError.message : 'Failed to load firm admin workspace',
+        testId: 'ext-workspace-toast',
       });
     }
-  }, [loadError]);
+  }, [loadError, showToast]);
 
   const firmSettings = workspaceData?.firmSettings ?? null;
   const firmCeiling = workspaceData?.firmCeiling ?? null;
@@ -119,57 +119,63 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
 
   const disableUserMutation = useMutation({
     mutationFn: (userId: string) => api.disableUser(userId),
-    onMutate: () => setBanner(null),
+    onMutate: () => dismissToast(),
     onSuccess: async (res) => {
       setConfirmDisableUser(null);
-      setBanner({
+      showToast({
         type: 'success',
         text: `Proactively disabled '${res.userId}' from IAS portal access (is_disabled = true). All capabilities now fail-closed with USER_DISABLED_BY_FIRM_ADMIN.`,
+        testId: 'ext-disable-user-toast',
       });
       await loadFirmWorkspace();
     },
     onError: (err) => {
-      setBanner({
+      showToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Failed to disable user',
+        testId: 'ext-disable-user-toast',
       });
     },
   });
 
   const approveMutation = useMutation({
     mutationFn: (recordId: string) => api.approveRecord(recordId),
-    onMutate: () => setApprovalToast(null),
+    onMutate: () => dismissToast(),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setApprovalToast({
+      showToast({
         type: 'success',
         text: `Approved '${res.recordId}' -> promoted to ACTIVE.`,
+        testId: 'ext-pending-approval-toast',
       });
       await loadFirmWorkspace();
     },
     onError: (err) => {
-      setApprovalToast({
+      showToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Approval failed',
+        testId: 'ext-pending-approval-toast',
       });
     },
   });
 
   const rejectMutation = useMutation({
     mutationFn: (recordId: string) => api.rejectRecord(recordId),
-    onMutate: () => setApprovalToast(null),
+    onMutate: () => dismissToast(),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setApprovalToast({
+      showToast({
         type: 'success',
         text: `Rejected pending request '${res.recordId}'.`,
+        testId: 'ext-pending-approval-toast',
       });
       await loadFirmWorkspace();
     },
     onError: (err) => {
-      setApprovalToast({
+      showToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Rejection failed',
+        testId: 'ext-pending-approval-toast',
       });
     },
   });
@@ -214,9 +220,10 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
   const handleSaveFirmPreferences = () => {
     if (isReadOnly || !isPreferencesDirty) return;
     setSavedReportDeliveryMode(draftReportDeliveryMode);
-    setBanner({
+    showToast({
       type: 'success',
       text: `Updated MFE-local Report Delivery & UI Preferences for '${firmDisplayName}' to '${REPORT_DELIVERY_LABELS[draftReportDeliveryMode]}'.`,
+      testId: 'ext-preferences-toast',
     });
   };
 
@@ -252,6 +259,11 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
   const effectiveTab: ExtAdminTabKey =
     !makerCheckerOn && activeTab === 'approvals' ? 'users' : activeTab;
 
+  const handleSelectTab = (tabKey: ExtAdminTabKey) => {
+    dismissToast();
+    setActiveTab(tabKey);
+  };
+
   return (
     <div className="space-y-5" data-testid="ext-admin-view">
       {/* Top Workspace Navigation Bar */}
@@ -266,7 +278,7 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
           <button
             type="button"
             data-testid="ext-tab-users"
-            onClick={() => setActiveTab('users')}
+            onClick={() => handleSelectTab('users')}
             className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               effectiveTab === 'users'
                 ? 'bg-slate-900 text-white'
@@ -279,7 +291,7 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
           <button
             type="button"
             data-testid="ext-tab-preferences"
-            onClick={() => setActiveTab('preferences')}
+            onClick={() => handleSelectTab('preferences')}
             className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               effectiveTab === 'preferences'
                 ? 'bg-slate-900 text-white'
@@ -300,7 +312,7 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
             <button
               type="button"
               data-testid="ext-tab-approvals"
-              onClick={() => setActiveTab('approvals')}
+              onClick={() => handleSelectTab('approvals')}
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                 effectiveTab === 'approvals'
                   ? 'bg-slate-900 text-white'
@@ -326,18 +338,6 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
         </div>
       </div>
 
-      {banner && (
-        <div
-          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
-            banner.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-rose-200 bg-rose-50 text-rose-900'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
-
       {/* TAB 1: FIRM USERS & SUBSETS (MASTER-DETAIL WORKSPACE) */}
       {effectiveTab === 'users' && (
         <FirmUsersAndSubsetsWidget
@@ -352,9 +352,11 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
           catalog={catalog}
           mode={mode}
           submittingExternal={submitting}
-          onRequestDisableUser={(user) => setConfirmDisableUser(user)}
+          onRequestDisableUser={(user) => {
+            dismissToast();
+            setConfirmDisableUser(user);
+          }}
           onDataChanged={loadFirmWorkspace}
-          onNotify={setBanner}
         />
       )}
 
@@ -576,7 +578,10 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
                     {isReadOnly ? (
                       <button
                         type="button"
-                        onClick={() => setSelectedApproval(item)}
+                        onClick={() => {
+                          dismissToast();
+                          setSelectedApproval(item);
+                        }}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Inspect Diff (Read-Only)
@@ -584,7 +589,10 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setSelectedApproval(item)}
+                        onClick={() => {
+                          dismissToast();
+                          setSelectedApproval(item);
+                        }}
                         className="rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
                       >
                         Review &amp; Approve / Reject
@@ -640,12 +648,6 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
           </p>
         )}
       </ModalShell>
-
-      <FloatingToast
-        toast={approvalToast}
-        onDismiss={() => setApprovalToast(null)}
-        testId="ext-pending-approval-toast"
-      />
 
       <ApprovalDiffModal
         item={selectedApproval}

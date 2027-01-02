@@ -16,6 +16,7 @@ import {
 } from '../utils/dataGroupPolicy';
 import { areStringSetsEqual } from '../utils/collections';
 import { DualListBuilder } from './DualListBuilder';
+import { useToast } from './FloatingToast';
 import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
 import { UnsavedChangesBanner } from './UnsavedChangesBanner';
@@ -27,7 +28,6 @@ export interface UserEntitlementDataGroupWidgetProps {
   catalog: EntitlementDefinition[];
   approvedGroups: DataGroup[];
   onDataChanged?: () => Promise<void> | void;
-  onNotify?: (banner: { type: 'success' | 'error'; text: string }) => void;
 }
 
 const MIN_CHARS = 3;
@@ -47,7 +47,6 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
   catalog,
   approvedGroups,
   onDataChanged,
-  onNotify,
 }) => {
   const isReadOnly = mode === 'readonly';
 
@@ -74,36 +73,29 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
   const [pendingCloseConfirm, setPendingCloseConfirm] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const { showToast, dismissToast } = useToast();
 
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'error', text });
-      } else {
-        setLocalError(text);
-      }
+      showToast({ type: 'error', text, testId: 'user-entitlement-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const reportSuccess = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'success', text });
-      }
-      setLocalError(null);
+      showToast({ type: 'success', text, testId: 'user-entitlement-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const executeSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     setSearchError(null);
-    setLocalError(null);
+    dismissToast();
 
     if (trimmed.length < MIN_CHARS) {
       setSearchError(`Type at least ${MIN_CHARS} characters to search.`);
@@ -131,6 +123,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
     setResults([]);
     setHasSearched(false);
     setSearchError(null);
+    dismissToast();
   };
 
   const loadUserDetails = useCallback(
@@ -140,7 +133,6 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
       setPendingCloseConfirm(false);
       setIsDetailCollapsed(false);
       setLoadingDetail(true);
-      setLocalError(null);
       try {
         const [ent, asns, policy] = await Promise.all([
           api.getUserEntitlements(user.loginId),
@@ -181,6 +173,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
       return;
     }
     setSubmitting(true);
+    dismissToast();
     try {
       for (const dgId of newlySelected) {
         await api.assignDataGroup({
@@ -203,6 +196,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
   const handleSubmitInternalUserEntitlements = async () => {
     if (isReadOnly || !selectedUser) return;
     setSubmitting(true);
+    dismissToast();
     try {
       await api.updateUserEntitlements(selectedUser.loginId, checkedUserCodes);
       reportSuccess(
@@ -365,7 +359,8 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
     setPendingUserSwitch(null);
     setPendingCloseConfirm(false);
     setIsDetailCollapsed(false);
-  }, []);
+    dismissToast();
+  }, [dismissToast]);
 
   const handleRequestCloseDetail = useCallback(() => {
     if (hasUnsavedChanges) {
@@ -379,6 +374,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
 
   const handleSelectUser = useCallback(
     (user: UserSearchResult) => {
+      dismissToast();
       if (user.loginId === selectedUser?.loginId) {
         if (isDetailCollapsed) {
           setIsDetailCollapsed(false);
@@ -395,7 +391,7 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
       setPendingCloseConfirm(false);
       void loadUserDetails(user);
     },
-    [selectedUser, isDetailCollapsed, hasUnsavedChanges, loadUserDetails]
+    [selectedUser, isDetailCollapsed, hasUnsavedChanges, loadUserDetails, dismissToast]
   );
 
   const hasDetailPane = Boolean(selectedUser || loadingDetail);
@@ -485,7 +481,6 @@ export const UserEntitlementDataGroupWidget: React.FC<UserEntitlementDataGroupWi
               )}
             </div>
             {searchError && <p className="text-xs font-medium text-rose-700">{searchError}</p>}
-            {localError && <p className="text-xs font-medium text-rose-700">{localError}</p>}
           </form>
 
           {/* Persistent 8-Column Search Results List (Horizontal + Vertical Scroll) */}

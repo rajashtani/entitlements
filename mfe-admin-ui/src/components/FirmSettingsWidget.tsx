@@ -16,6 +16,7 @@ import {
 } from '../utils/dataGroupPolicy';
 import { areStringSetsEqual } from '../utils/collections';
 import { DualListBuilder } from './DualListBuilder';
+import { useToast } from './FloatingToast';
 import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
 import { UnsavedChangesBanner } from './UnsavedChangesBanner';
@@ -27,7 +28,6 @@ export interface FirmSettingsWidgetProps {
   catalog: EntitlementDefinition[];
   approvedGroups: DataGroup[];
   onDataChanged?: () => Promise<void> | void;
-  onNotify?: (banner: { type: 'success' | 'error'; text: string }) => void;
 }
 
 const MIN_CHARS = 3;
@@ -54,7 +54,6 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   catalog,
   approvedGroups,
   onDataChanged,
-  onNotify,
 }) => {
   const isReadOnly = mode === 'readonly';
 
@@ -82,36 +81,29 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   const [pendingCloseConfirm, setPendingCloseConfirm] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const { showToast, dismissToast } = useToast();
 
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'error', text });
-      } else {
-        setLocalError(text);
-      }
+      showToast({ type: 'error', text, testId: 'firm-settings-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const reportSuccess = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'success', text });
-      }
-      setLocalError(null);
+      showToast({ type: 'success', text, testId: 'firm-settings-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const executeSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     setSearchError(null);
-    setLocalError(null);
+    dismissToast();
 
     if (trimmed.length < MIN_CHARS) {
       setSearchError(`Type at least ${MIN_CHARS} characters to search.`);
@@ -139,6 +131,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
     setResults([]);
     setHasSearched(false);
     setSearchError(null);
+    dismissToast();
   };
 
   const loadFirmDetails = useCallback(
@@ -148,7 +141,6 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
       setPendingCloseConfirm(false);
       setIsDetailCollapsed(false);
       setLoadingDetail(true);
-      setLocalError(null);
       try {
         const [settings, ent, asns, policy] = await Promise.all([
           api.getFirmSettings(firm.firmId),
@@ -189,6 +181,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   const handleSubmitFirmCeiling = async () => {
     if (isReadOnly || !selectedFirm) return;
     setSubmitting(true);
+    dismissToast();
     try {
       await api.updateFirmEntitlements(selectedFirm.firmId, checkedFirmCodes);
       reportSuccess(
@@ -213,6 +206,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
       return;
     }
     setSubmitting(true);
+    dismissToast();
     try {
       for (const dgId of newlySelected) {
         await api.assignDataGroup({
@@ -235,6 +229,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
   const handleSaveFirmSettings = async () => {
     if (isReadOnly || !selectedFirm) return;
     setSubmitting(true);
+    dismissToast();
     try {
       const updated = await api.updateFirmSettings(selectedFirm.firmId, draftMakerCheckerEnabled);
       setSelectedFirm(updated);
@@ -417,7 +412,8 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
     setPendingFirmSwitch(null);
     setPendingCloseConfirm(false);
     setIsDetailCollapsed(false);
-  }, []);
+    dismissToast();
+  }, [dismissToast]);
 
   const handleRequestCloseDetail = useCallback(() => {
     if (hasUnsavedChanges) {
@@ -431,6 +427,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
 
   const handleSelectFirm = useCallback(
     (firm: FirmSummary) => {
+      dismissToast();
       if (firm.firmId === selectedFirm?.firmId) {
         if (isDetailCollapsed) {
           setIsDetailCollapsed(false);
@@ -447,7 +444,7 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
       setPendingCloseConfirm(false);
       void loadFirmDetails(firm);
     },
-    [selectedFirm, isDetailCollapsed, hasUnsavedChanges, loadFirmDetails]
+    [selectedFirm, isDetailCollapsed, hasUnsavedChanges, loadFirmDetails, dismissToast]
   );
 
   const hasDetailPane = Boolean(selectedFirm || loadingDetail);
@@ -538,7 +535,6 @@ export const FirmSettingsWidget: React.FC<FirmSettingsWidgetProps> = ({
               )}
             </div>
             {searchError && <p className="text-xs font-medium text-rose-700">{searchError}</p>}
-            {localError && <p className="text-xs font-medium text-rose-700">{localError}</p>}
           </form>
 
           {/* Persistent 6-Column Search Results List (Horizontal + Vertical Scroll) */}

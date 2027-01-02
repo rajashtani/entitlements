@@ -5,7 +5,7 @@ import type { PendingApprovalItem } from '../types/admin';
 import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
 import { DataGroupManagementWidget } from '../components/DataGroupManagementWidget';
 import { FirmSettingsWidget } from '../components/FirmSettingsWidget';
-import { FloatingToast, type ToastMessage } from '../components/FloatingToast';
+import { useToast } from '../components/FloatingToast';
 import { StatusBadge } from '../components/StatusBadge';
 import { UserEntitlementDataGroupWidget } from '../components/UserEntitlementDataGroupWidget';
 
@@ -94,16 +94,14 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
 
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(policy.defaultTab);
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
-  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [approvalToast, setApprovalToast] = useState<ToastMessage | null>(null);
+  const { showToast, dismissToast } = useToast();
 
-  // Reset active tab and transient modal/banner state whenever persona role or loginId changes
+  // Reset active tab and transient modal/toast state whenever persona role or loginId changes
   useEffect(() => {
     setActiveTab(ROLE_POLICIES[role].defaultTab);
     setSelectedApproval(null);
-    setBanner(null);
-    setApprovalToast(null);
-  }, [role, loginId]);
+    dismissToast();
+  }, [role, loginId, dismissToast]);
 
   // Synchronous guard so a hidden tab can never render even on the exact frame a role prop changes
   const effectiveTab: WorkspaceTabKey =
@@ -123,12 +121,13 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
 
   useEffect(() => {
     if (loadError) {
-      setBanner({
+      showToast({
         type: 'error',
         text: loadError instanceof Error ? loadError.message : 'Failed to load workspace reference data',
+        testId: 'internal-workspace-toast',
       });
     }
-  }, [loadError]);
+  }, [loadError, showToast]);
 
   const catalog = workspaceData?.catalog ?? [];
   const allGroups = workspaceData?.allGroups ?? [];
@@ -145,45 +144,48 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
 
   const handleSelectTab = (tabKey: WorkspaceTabKey) => {
     if (policy.tabs[tabKey] === 'hidden') return;
-    setBanner(null);
-    setApprovalToast(null);
+    dismissToast();
     setActiveTab(tabKey);
   };
 
   const approveMutation = useMutation({
     mutationFn: (recordId: string) => api.approveRecord(recordId),
-    onMutate: () => setApprovalToast(null),
+    onMutate: () => dismissToast(),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setApprovalToast({
+      showToast({
         type: 'success',
         text: `Approved '${res.recordId}' -> atomically promoted to ACTIVE (logged to entitlement_audit_log).`,
+        testId: 'pending-approval-toast',
       });
       await loadReferenceData();
     },
     onError: (err) => {
-      setApprovalToast({
+      showToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Approval failed',
+        testId: 'pending-approval-toast',
       });
     },
   });
 
   const rejectMutation = useMutation({
     mutationFn: (recordId: string) => api.rejectRecord(recordId),
-    onMutate: () => setApprovalToast(null),
+    onMutate: () => dismissToast(),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setApprovalToast({
+      showToast({
         type: 'success',
         text: `Rejected pending request '${res.recordId}'.`,
+        testId: 'pending-approval-toast',
       });
       await loadReferenceData();
     },
     onError: (err) => {
-      setApprovalToast({
+      showToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Rejection failed',
+        testId: 'pending-approval-toast',
       });
     },
   });
@@ -237,27 +239,6 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
         })}
       </div>
 
-      {banner && (
-        <div
-          role="status"
-          className={`flex items-start justify-between gap-2 rounded-lg border px-4 py-3 text-xs font-medium ${
-            banner.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-rose-200 bg-rose-50 text-rose-900'
-          }`}
-        >
-          <span>{banner.text}</span>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            aria-label="Dismiss notification"
-            className="shrink-0 rounded px-1 opacity-70 transition hover:bg-black/5 hover:opacity-100"
-          >
-            &times;
-          </button>
-        </div>
-      )}
-
       {/* TAB 1: USER ENTITLEMENTS */}
       {effectiveTab === 'users' && policy.tabs.users !== 'hidden' && (
         <UserEntitlementDataGroupWidget
@@ -266,7 +247,6 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
           catalog={catalog}
           approvedGroups={policy.tabs.users === 'edit' ? activeGroups : allGroups}
           onDataChanged={policy.tabs.users === 'edit' ? loadReferenceData : undefined}
-          onNotify={policy.tabs.users === 'edit' ? setBanner : undefined}
         />
       )}
 
@@ -287,7 +267,6 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
           catalog={catalog}
           approvedGroups={policy.tabs.firms === 'edit' ? activeGroups : allGroups}
           onDataChanged={policy.tabs.firms === 'edit' ? loadReferenceData : undefined}
-          onNotify={policy.tabs.firms === 'edit' ? setBanner : undefined}
         />
       )}
 
@@ -366,7 +345,7 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setApprovalToast(null);
+                          dismissToast();
                           setSelectedApproval(item);
                         }}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -377,7 +356,7 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setApprovalToast(null);
+                          dismissToast();
                           setSelectedApproval(item);
                         }}
                         className="rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
@@ -392,12 +371,6 @@ export const InternalAdminWorkspace: React.FC<InternalAdminWorkspaceProps> = ({
           )}
         </div>
       )}
-
-      <FloatingToast
-        toast={approvalToast}
-        onDismiss={() => setApprovalToast(null)}
-        testId="pending-approval-toast"
-      />
 
       <ApprovalDiffModal
         item={selectedApproval}

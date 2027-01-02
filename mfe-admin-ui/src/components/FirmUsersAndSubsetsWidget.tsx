@@ -22,6 +22,7 @@ import {
   DataGroupEntityTab,
   getEntityMeta,
 } from './DataGroupEntityTab';
+import { useToast } from './FloatingToast';
 import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
 import { UnsavedChangesBanner } from './UnsavedChangesBanner';
@@ -41,7 +42,6 @@ export interface FirmUsersAndSubsetsWidgetProps {
   submittingExternal?: boolean;
   onRequestDisableUser?: (user: UserSearchResult) => void;
   onDataChanged?: () => Promise<void> | void;
-  onNotify?: (banner: { type: 'success' | 'error'; text: string }) => void;
 }
 
 const MIN_CHARS = 3;
@@ -109,7 +109,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
   submittingExternal = false,
   onRequestDisableUser,
   onDataChanged,
-  onNotify,
 }) => {
   const isReadOnly = mode === 'readonly';
   const firmDisplayName = firmSettings?.firmName ?? externalFirm;
@@ -121,7 +120,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const { showToast, dismissToast } = useToast();
 
   // Selected user, loaded details & baseline/draft state
   const [selectedUser, setSelectedUser] = useState<UserSearchResult | null>(null);
@@ -150,23 +149,16 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
 
   const reportError = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'error', text });
-      } else {
-        setLocalError(text);
-      }
+      showToast({ type: 'error', text, testId: 'firm-users-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const reportSuccess = useCallback(
     (text: string) => {
-      if (onNotify) {
-        onNotify({ type: 'success', text });
-      }
-      setLocalError(null);
+      showToast({ type: 'success', text, testId: 'firm-users-toast' });
     },
-    [onNotify]
+    [showToast]
   );
 
   const clearSelectedUser = useCallback(() => {
@@ -182,7 +174,8 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     setPendingCloseConfirm(false);
     setLoadingDetail(false);
     setIsDetailCollapsed(false);
-  }, []);
+    dismissToast();
+  }, [dismissToast]);
 
   // Load flag-driven External regional visibility policy for the tenant firm
   useEffect(() => {
@@ -210,7 +203,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     setActiveSearchQuery(null);
     setSearchResults([]);
     setSearchError(null);
-    setLocalError(null);
     setSelectedDataGroupId('');
     setActiveTab('entitlements');
     clearSelectedUser();
@@ -272,7 +264,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
       setPendingCloseConfirm(false);
       setIsDetailCollapsed(false);
       setLoadingDetail(true);
-      setLocalError(null);
 
       try {
         const [ent, asns] = await Promise.all([
@@ -323,7 +314,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     e.preventDefault();
     const trimmed = query.trim();
     setSearchError(null);
-    setLocalError(null);
+    dismissToast();
 
     if (trimmed.length < MIN_CHARS) {
       setSearchError(`Type at least ${MIN_CHARS} characters to search.`);
@@ -351,7 +342,8 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     setSearchResults([]);
     setActiveSearchQuery(null);
     setSearchError(null);
-  }, []);
+    dismissToast();
+  }, [dismissToast]);
 
   const isUserDisabled = Boolean(userDetail?.isDisabled ?? selectedUser?.isDisabled);
   const isEffectiveReadOnly = isReadOnly || isUserDisabled;
@@ -398,6 +390,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
   const handleSaveUserEntitlements = async () => {
     if (isEffectiveReadOnly || !selectedUser) return;
     setSubmitting(true);
+    dismissToast();
     try {
       const updated = await api.updateUserEntitlements(selectedUser.loginId, checkedUserCodes);
       setUserDetail(updated);
@@ -438,6 +431,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     if (subsetIds.length === 0) return;
 
     setSubmitting(true);
+    dismissToast();
     try {
       const asn = await api.assignDataGroup({
         targetType: 'USER',
@@ -661,6 +655,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
 
   const handleSelectUser = useCallback(
     (user: UserSearchResult) => {
+      dismissToast();
       if (user.loginId === selectedUser?.loginId) {
         if (isDetailCollapsed) {
           setIsDetailCollapsed(false);
@@ -677,7 +672,7 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
       setPendingCloseConfirm(false);
       void loadUserDetails(user);
     },
-    [selectedUser, isDetailCollapsed, hasUnsavedChanges, loadUserDetails]
+    [selectedUser, isDetailCollapsed, hasUnsavedChanges, loadUserDetails, dismissToast]
   );
 
   const hasDetailPane = Boolean(selectedUser || loadingDetail);
@@ -769,7 +764,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
               )}
             </div>
             {searchError && <p className="text-xs font-medium text-rose-700">{searchError}</p>}
-            {localError && <p className="text-xs font-medium text-rose-700">{localError}</p>}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500">
               {activeSearchQuery !== null ? (
