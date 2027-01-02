@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { DataGroup, DataGroupScope, FirmSummary } from '../types/admin';
 import { DATA_GROUP_SCOPE_OPTIONS, getScopeMeta } from '../utils/dataGroupPolicy';
+import { SearchableSelect, type SearchableSelectOption } from './SearchableSelect';
 import { StatusBadge } from './StatusBadge';
 
 export interface DataGroupOverviewTabProps {
@@ -54,13 +55,29 @@ export const DataGroupOverviewTab: React.FC<DataGroupOverviewTabProps> = ({
   const visibleScopeOptions = DATA_GROUP_SCOPE_OPTIONS.filter(
     (opt) => allowedCreationScopes.includes(opt.value) || opt.value === dataScope
   );
+  const firmOptions = useMemo<SearchableSelectOption[]>(
+    () =>
+      clientFirms.map((f) => {
+        const displayName = f.firmName || f.name;
+        const sublabelParts = [f.firmId, f.legalEntityCode].filter(Boolean);
+        return {
+          value: f.firmId,
+          label: displayName,
+          badge: f.region,
+          sublabel: sublabelParts.join(' · '),
+          searchText: [displayName, f.firmId, f.region, f.legalEntityCode ?? ''].join(' '),
+        };
+      }),
+    [clientFirms]
+  );
+
   return (
     <div
       role="tabpanel"
       id="panel-dg-overview"
       aria-labelledby="tab-dg-overview"
       data-testid="data-group-overview-tab"
-      className="space-y-5"
+      className="space-y-4"
     >
       {/* Data Group Name */}
       <div>
@@ -85,22 +102,86 @@ export const DataGroupOverviewTab: React.FC<DataGroupOverviewTabProps> = ({
         />
       </div>
 
+      {/* Assignment Scope: Generic Template vs Specific Client Firm */}
+      <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-800">Assignment Scope</span>
+          {activeScopeDiff && selectedGroup && (
+            <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+              Active v{selectedGroup.version}: {activeScopeDiff}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
+          <label
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              isReusable
+                ? 'border-indigo-300 bg-indigo-50/70 text-slate-900'
+                : 'border-slate-200 bg-white text-slate-700'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer hover:border-indigo-200'}`}
+          >
+            <input
+              type="radio"
+              name="dg-assignment-scope"
+              disabled={readOnly}
+              checked={isReusable}
+              onChange={() => onScopeChange(true, '')}
+            />
+            <span>Generic Template</span>
+          </label>
+
+          <label
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              !isReusable
+                ? 'border-indigo-300 bg-indigo-50/70 text-slate-900'
+                : 'border-slate-200 bg-white text-slate-700'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer hover:border-indigo-200'}`}
+          >
+            <input
+              type="radio"
+              name="dg-assignment-scope"
+              disabled={readOnly}
+              checked={!isReusable}
+              onChange={() => onScopeChange(false, targetFirmId)}
+            />
+            <span>Specific Client Firm</span>
+          </label>
+        </div>
+
+        {!isReusable && (
+          <div className="pt-0.5">
+            <label
+              htmlFor="dg-target-firm-select"
+              className="mb-1 block text-xs font-semibold text-slate-700"
+            >
+              Target Client Firm {!readOnly && '*'}
+            </label>
+            <SearchableSelect
+              id="dg-target-firm-select"
+              testId="dg-target-firm-select"
+              options={firmOptions}
+              value={targetFirmId}
+              disabled={readOnly}
+              onChange={(nextFirmId) => onScopeChange(false, nextFirmId)}
+              placeholder="Select a Client Firm..."
+              searchPlaceholder="Search by firm name, ID, region, or legal entity..."
+              emptyText="No matching Client Firms found"
+              ariaLabel="Target Client Firm"
+            />
+          </div>
+        )}
+      </div>
+
       {/* Data Group Entity Scope (Flag-Driven, Locked after Checker Confirmation) */}
       <div
-        className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4"
+        className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5"
         data-testid="data-group-scope-section"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-xs font-semibold text-slate-800">
-              Data Group Entity Scope {!isDataScopeDisabled && '*'}
-            </span>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {scopeLocked
-                ? 'Locked after Checker confirmation. Entity scope cannot be changed on approved Data Groups.'
-                : 'Flag-driven scope selector. Editable while In Progress (Pending Approval); becomes immutable once Confirmed by Checker.'}
-            </p>
-          </div>
+          <span className="text-xs font-semibold text-slate-800">
+            Data Group Entity Scope {!isDataScopeDisabled && '*'}
+          </span>
           {scopeLocked ? (
             <span
               data-testid="scope-locked-badge"
@@ -115,14 +196,14 @@ export const DataGroupOverviewTab: React.FC<DataGroupOverviewTabProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 @md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 @md:grid-cols-3">
           {visibleScopeOptions.map((opt) => {
             const checked = dataScope === opt.value;
             return (
               <label
                 key={opt.value}
                 data-testid={`data-scope-option-${opt.value}`}
-                className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs transition ${
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                   checked
                     ? 'border-indigo-300 bg-indigo-50/70 text-slate-900'
                     : 'border-slate-200 bg-white text-slate-700'
@@ -135,104 +216,12 @@ export const DataGroupOverviewTab: React.FC<DataGroupOverviewTabProps> = ({
                   disabled={isDataScopeDisabled}
                   checked={checked}
                   onChange={() => onDataScopeChange(opt.value)}
-                  className="mt-0.5"
                 />
-                <span>
-                  <strong className="block font-semibold">{opt.label}</strong>
-                  <span className="mt-0.5 block text-[11px] text-slate-500">
-                    {opt.description}
-                  </span>
-                </span>
+                <span>{opt.label}</span>
               </label>
             );
           })}
         </div>
-      </div>
-
-      {/* Scope: Generic Template vs Specific Client Firm */}
-      <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-800">Assignment Scope</span>
-          {activeScopeDiff && selectedGroup && (
-            <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-              Active v{selectedGroup.version}: {activeScopeDiff}
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
-          <label
-            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition ${
-              isReusable
-                ? 'border-indigo-300 bg-indigo-50/70 text-slate-900'
-                : 'border-slate-200 bg-white text-slate-700'
-            } ${readOnly ? 'cursor-default opacity-80' : ''}`}
-          >
-            <input
-              type="radio"
-              name="dg-assignment-scope"
-              disabled={readOnly}
-              checked={isReusable}
-              onChange={() => onScopeChange(true, '')}
-              className="mt-0.5"
-            />
-            <span>
-              <strong className="block font-semibold">Generic Template</strong>
-              <span className="mt-0.5 block text-[11px] text-slate-500">
-                Reusable Data Group that GIDA can assign to any Client firm.
-              </span>
-            </span>
-          </label>
-
-          <label
-            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition ${
-              !isReusable
-                ? 'border-indigo-300 bg-indigo-50/70 text-slate-900'
-                : 'border-slate-200 bg-white text-slate-700'
-            } ${readOnly ? 'cursor-default opacity-80' : ''}`}
-          >
-            <input
-              type="radio"
-              name="dg-assignment-scope"
-              disabled={readOnly}
-              checked={!isReusable}
-              onChange={() => onScopeChange(false, targetFirmId)}
-              className="mt-0.5"
-            />
-            <span>
-              <strong className="block font-semibold">Specific Client Firm</strong>
-              <span className="mt-0.5 block text-[11px] text-slate-500">
-                Dedicated Data Group that GIDA can assign only to the selected Client firm.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        {!isReusable && (
-          <div className="pt-1">
-            <label
-              htmlFor="dg-target-firm-select"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Target Client Firm {!readOnly && '*'}
-            </label>
-            <select
-              id="dg-target-firm-select"
-              disabled={readOnly}
-              value={targetFirmId}
-              onChange={(e) => onScopeChange(false, e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-700"
-            >
-              <option value="">-- Select a Client Firm --</option>
-              {clientFirms.map((f) => (
-                <option key={f.firmId} value={f.firmId}>
-                  {f.firmName || f.name} ({f.firmId} · {f.region}
-                  {f.legalEntityCode ? ` · ${f.legalEntityCode}` : ''})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
       </div>
 
       {/* Metadata & Lifecycle Actions (Existing Group Only) */}

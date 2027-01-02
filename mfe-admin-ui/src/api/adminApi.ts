@@ -65,18 +65,35 @@ export function createAdminApiClient(config: AdminClientConfig) {
       let errorCode: string | undefined;
       let rule: string | undefined;
       try {
-        const errJson = (await res.json()) as Record<string, unknown>;
-        if (typeof errJson.reason === 'string' && errJson.reason) {
-          detail = errJson.reason;
-        } else if (typeof errJson.detail === 'string' && errJson.detail) {
-          detail = errJson.detail;
-        } else if (typeof errJson.title === 'string' && errJson.title) {
-          detail = errJson.title;
+        const rawText = (await res.text()).trim();
+        if (rawText) {
+          try {
+            const errJson = JSON.parse(rawText) as Record<string, unknown>;
+            if (typeof errJson.reason === 'string' && errJson.reason) {
+              detail = errJson.reason;
+            } else if (typeof errJson.detail === 'string' && errJson.detail) {
+              detail = errJson.detail;
+            } else if (typeof errJson.message === 'string' && errJson.message) {
+              detail = errJson.message;
+            } else if (typeof errJson.error === 'string' && errJson.error) {
+              detail = `${errJson.error} (HTTP ${res.status})`;
+            } else if (typeof errJson.title === 'string' && errJson.title) {
+              detail = errJson.title;
+            }
+            if (Array.isArray(errJson.missing) && errJson.missing.length > 0) {
+              const missingList = errJson.missing.map(String).join(', ');
+              detail = `${detail} [Missing: ${missingList}]`;
+            }
+            if (typeof errJson.errorCode === 'string') errorCode = errJson.errorCode;
+            if (typeof errJson.rule === 'string') rule = errJson.rule;
+          } catch {
+            // Plain-text error body (e.g., "Invalid CORS request" from Spring CorsFilter)
+            const snippet = rawText.replace(/\s+/g, ' ').slice(0, 200);
+            detail = `Request failed (HTTP ${res.status}): ${snippet}`;
+          }
         }
-        if (typeof errJson.errorCode === 'string') errorCode = errJson.errorCode;
-        if (typeof errJson.rule === 'string') rule = errJson.rule;
       } catch {
-        // Ignore non-JSON body
+        // Ignore unreadable body
       }
       throw new AdminApiError(detail, res.status, errorCode, rule);
     }

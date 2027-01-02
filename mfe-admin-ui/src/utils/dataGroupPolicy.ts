@@ -8,7 +8,6 @@ export interface DataGroupScopeMeta {
   value: DataGroupScope;
   label: string;
   shortLabel: string;
-  description: string;
   allowedTypes: StaticDataType[];
 }
 
@@ -17,21 +16,18 @@ export const DATA_GROUP_SCOPE_OPTIONS: ReadonlyArray<DataGroupScopeMeta> = [
     value: 'PRODUCT_ONLY',
     label: 'Products Only',
     shortLabel: 'Products',
-    description: 'Includes Products only (aligned with NAM / US-style product group model).',
     allowedTypes: ['PRODUCT'],
   },
   {
     value: 'AGENCY_DEALER_ONLY',
     label: 'Agencies & Dealers Only',
     shortLabel: 'Agencies & Dealers',
-    description: 'Includes Issuing Agencies and Dealers only (aligned with EMEA / APAC / LATAM model).',
     allowedTypes: ['ISSUING_AGENCY', 'DEALER'],
   },
   {
     value: 'ALL',
     label: 'All (Products, Agencies & Dealers)',
     shortLabel: 'All Entities',
-    description: 'Includes Products, Issuing Agencies, and Dealers.',
     allowedTypes: ['PRODUCT', 'ISSUING_AGENCY', 'DEALER'],
   },
 ];

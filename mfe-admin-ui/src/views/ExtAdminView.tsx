@@ -4,6 +4,7 @@ import type { AdminApiClient } from '../api/adminApi';
 import type { PendingApprovalItem, UserSearchResult } from '../types/admin';
 import { ApprovalDiffModal } from '../components/ApprovalDiffModal';
 import { FirmUsersAndSubsetsWidget } from '../components/FirmUsersAndSubsetsWidget';
+import { FloatingToast, type ToastMessage } from '../components/FloatingToast';
 import { ModalShell } from '../components/ModalShell';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -49,6 +50,7 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
   const [confirmDisableUser, setConfirmDisableUser] = useState<UserSearchResult | null>(null);
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalItem | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [approvalToast, setApprovalToast] = useState<ToastMessage | null>(null);
 
   // Reset tab, modals, banner, and local firm preference state when tenant firm changes
   useEffect(() => {
@@ -136,17 +138,17 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
 
   const approveMutation = useMutation({
     mutationFn: (recordId: string) => api.approveRecord(recordId),
-    onMutate: () => setBanner(null),
+    onMutate: () => setApprovalToast(null),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setBanner({
+      setApprovalToast({
         type: 'success',
         text: `Approved '${res.recordId}' -> promoted to ACTIVE.`,
       });
       await loadFirmWorkspace();
     },
     onError: (err) => {
-      setBanner({
+      setApprovalToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Approval failed',
       });
@@ -155,17 +157,17 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
 
   const rejectMutation = useMutation({
     mutationFn: (recordId: string) => api.rejectRecord(recordId),
-    onMutate: () => setBanner(null),
+    onMutate: () => setApprovalToast(null),
     onSuccess: async (res) => {
       setSelectedApproval(null);
-      setBanner({
+      setApprovalToast({
         type: 'success',
         text: `Rejected pending request '${res.recordId}'.`,
       });
       await loadFirmWorkspace();
     },
     onError: (err) => {
-      setBanner({
+      setApprovalToast({
         type: 'error',
         text: err instanceof Error ? err.message : 'Rejection failed',
       });
@@ -638,6 +640,12 @@ export const ExtAdminView: React.FC<ExtAdminViewProps> = ({
           </p>
         )}
       </ModalShell>
+
+      <FloatingToast
+        toast={approvalToast}
+        onDismiss={() => setApprovalToast(null)}
+        testId="ext-pending-approval-toast"
+      />
 
       <ApprovalDiffModal
         item={selectedApproval}

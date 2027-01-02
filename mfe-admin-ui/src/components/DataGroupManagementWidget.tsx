@@ -23,6 +23,7 @@ import {
 } from './DataGroupEntityTab';
 import { areStringSetsEqual } from '../utils/collections';
 import { DataGroupOverviewTab } from './DataGroupOverviewTab';
+import { FloatingToast, type ToastMessage } from './FloatingToast';
 import { MasterDetailSplitLayout } from './MasterDetailSplitLayout';
 import { StatusBadge } from './StatusBadge';
 import { UnsavedChangesBanner } from './UnsavedChangesBanner';
@@ -143,10 +144,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [localBanner, setLocalBanner] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // Reference data catalogs + Client firm directory + Flag-driven visibility policy
   const [staticCatalog, setStaticCatalog] = useState<Record<StaticDataType, StaticDataItem[]>>({
@@ -166,13 +164,17 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const [readonlyVersionView, setReadonlyVersionView] = useState<ReadonlyVersionView>('active');
   const [pendingTransition, setPendingTransition] = useState<PendingTransition | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [formBanner, setFormBanner] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const reportError = useCallback(
     (text: string) => {
       if (onNotify) onNotify({ type: 'error', text });
-      else setLocalBanner({ type: 'error', text });
+      else setToast({ type: 'error', text });
     },
     [onNotify]
   );
@@ -180,7 +182,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const reportSuccess = useCallback(
     (text: string) => {
       if (onNotify) onNotify({ type: 'success', text });
-      else setLocalBanner({ type: 'success', text });
+      else setToast({ type: 'success', text });
     },
     [onNotify]
   );
@@ -232,7 +234,6 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     async (rawQuery: string): Promise<DataGroup[] | null> => {
       const trimmed = rawQuery.trim();
       setSearchError(null);
-      setLocalBanner(null);
 
       if (trimmed.length < MIN_CHARS) {
         setSearchError(`Type at least ${MIN_CHARS} characters to search.`);
@@ -261,6 +262,8 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormBanner(null);
+    setToast(null);
     await runSearch(query);
   };
 
@@ -269,6 +272,8 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     setResults([]);
     setHasSearched(false);
     setSearchError(null);
+    setToast(null);
+    setFormBanner(null);
   };
 
   // Per-tab dirty tracking
@@ -317,7 +322,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     return names;
   }, [isOverviewDirty, dirtyEntityTypes]);
 
-  const applySelectGroup = useCallback((group: DataGroup) => {
+  const applySelectGroup = useCallback((group: DataGroup, preserveBanner = false) => {
     const form = buildFormFromGroup(group);
     setPanelMode('detail');
     setSelectedGroup(group);
@@ -326,6 +331,10 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     setReadonlyVersionView(group.hasPendingEdit && group.pendingDraft ? 'pending' : 'active');
     setActiveDetailTab('overview');
     setPendingTransition(null);
+    if (!preserveBanner) {
+      setFormBanner(null);
+      setToast(null);
+    }
     setIsDetailCollapsed(false);
   }, []);
 
@@ -337,15 +346,21 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     setInitialForm(form);
     setActiveDetailTab('overview');
     setPendingTransition(null);
+    setFormBanner(null);
+    setToast(null);
     setIsDetailCollapsed(false);
   }, [visibilityPolicy]);
 
-  const applyClosePanel = useCallback(() => {
+  const applyClosePanel = useCallback((preserveToast = false) => {
     setPanelMode('closed');
     setSelectedGroup(null);
     setDraftForm(null);
     setInitialForm(null);
     setPendingTransition(null);
+    setFormBanner(null);
+    if (!preserveToast) {
+      setToast(null);
+    }
     setIsDetailCollapsed(false);
   }, []);
 
@@ -358,6 +373,8 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
   const handleRowClick = useCallback(
     (group: DataGroup) => {
+      setFormBanner(null);
+      setToast(null);
       if (panelMode === 'detail' && selectedGroup?.id === group.id) {
         if (isDetailCollapsed) setIsDetailCollapsed(false);
         return;
@@ -374,6 +391,8 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
   const handleCreateClick = useCallback(() => {
     if (isReadOnly) return;
+    setFormBanner(null);
+    setToast(null);
     if (panelMode === 'create' && !hasUnsavedChanges) {
       setIsDetailCollapsed(false);
       return;
@@ -397,6 +416,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
   const handleResetChanges = useCallback(() => {
     if (!initialForm) return;
+    setFormBanner(null);
     setDraftForm({
       ...initialForm,
       itemsByType: {
@@ -407,8 +427,13 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     });
   }, [initialForm]);
 
+  const handleDetailTabClick = useCallback((tab: DetailTab) => {
+    setFormBanner(null);
+    setActiveDetailTab(tab);
+  }, []);
+
   const refreshAfterMutation = useCallback(
-    async (focusGroupId?: string, focusLookupHint?: string) => {
+    async (focusGroupId?: string, focusLookupHint?: string, preserveBanner = false) => {
       await onDataChanged?.();
       let latestList: DataGroup[] | null = null;
       if (hasSearched && query.trim().length >= MIN_CHARS) {
@@ -421,7 +446,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
         (g) => g.id === focusGroupId || g.pendingDraft?.draftId === focusGroupId
       );
       if (fromSearch) {
-        applySelectGroup(fromSearch);
+        applySelectGroup(fromSearch, preserveBanner);
         return;
       }
 
@@ -431,7 +456,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
           const matched = fetched.find(
             (g) => g.id === focusGroupId || g.pendingDraft?.draftId === focusGroupId
           );
-          if (matched) applySelectGroup(matched);
+          if (matched) applySelectGroup(matched, preserveBanner);
         } catch {
           // Non-fatal: active notification already shown
         }
@@ -443,16 +468,20 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnly || !draftForm) return;
+    setFormBanner(null);
 
     if (!draftForm.name.trim()) {
       setActiveDetailTab('overview');
-      reportError('Data Group Name is required.');
+      setFormBanner({ type: 'error', text: 'Data Group Name is required.' });
       return;
     }
 
     if (!draftForm.isReusable && !draftForm.targetFirmId.trim()) {
       setActiveDetailTab('overview');
-      reportError('Select a Target Client Firm or mark this Data Group as a Generic Template.');
+      setFormBanner({
+        type: 'error',
+        text: 'Select a Target Client Firm or mark this Data Group as a Generic Template.',
+      });
       return;
     }
 
@@ -467,14 +496,15 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
     if (items.length === 0) {
       setActiveDetailTab(allowedTypes[0] ?? 'PRODUCT');
-      reportError(
-        `Assign at least one item matching scope '${getScopeMeta(draftForm.dataScope).label}' before submitting.`
-      );
+      setFormBanner({
+        type: 'error',
+        text: `Assign at least one item matching scope '${getScopeMeta(draftForm.dataScope).label}' before submitting.`,
+      });
       return;
     }
 
     setSubmitting(true);
-    setLocalBanner(null);
+    setToast(null);
 
     const payload = {
       name: draftForm.name.trim(),
@@ -486,20 +516,19 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
     try {
       if (panelMode === 'create') {
         const created = await api.createDataGroup(payload);
-        reportSuccess(
-          `Created Data Group '${created.name}' (${created.id}) in PENDING_APPROVAL. Requires 4-eyes approval by a different MFE_ADMIN_BIZ.`
-        );
-        applySelectGroup(created);
-        await refreshAfterMutation(created.id, created.id);
+        const msg = `Created Data Group '${created.name}' (${created.id}) in PENDING_APPROVAL. Requires 4-eyes approval by a different MFE_ADMIN_BIZ.`;
+        setFormBanner({ type: 'success', text: msg });
+        applySelectGroup(created, true);
+        await refreshAfterMutation(created.id, created.id, true);
       } else if (panelMode === 'detail' && selectedGroup) {
         const updated = await api.updateDataGroup(selectedGroup.id, payload);
-        reportSuccess(
-          `Saved Pending Draft v${updated.version} (${updated.id}) in PENDING_APPROVAL while previous ACTIVE version remains uninterrupted.`
-        );
-        await refreshAfterMutation(selectedGroup.id, selectedGroup.groupCode);
+        const msg = `Saved Pending Draft v${updated.version} (${updated.id}) in PENDING_APPROVAL while previous ACTIVE version remains uninterrupted.`;
+        setFormBanner({ type: 'success', text: msg });
+        await refreshAfterMutation(selectedGroup.id, selectedGroup.groupCode, true);
       }
     } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Failed to save Data Group');
+      const msg = err instanceof Error ? err.message : 'Failed to save Data Group';
+      setFormBanner({ type: 'error', text: msg });
     } finally {
       setSubmitting(false);
     }
@@ -508,18 +537,22 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleDeleteDraft = async (draftId: string, label: string, closesPanel: boolean) => {
     if (isReadOnly) return;
     setSubmitting(true);
-    setLocalBanner(null);
+    setToast(null);
+    setFormBanner(null);
     try {
       await api.deleteDataGroup(draftId);
-      reportSuccess(`Deleted pending Data Group draft '${label}'.`);
+      const msg = `Deleted pending Data Group draft '${label}'.`;
       if (closesPanel) {
-        applyClosePanel();
+        applyClosePanel(true);
+        reportSuccess(msg);
         await refreshAfterMutation();
       } else if (selectedGroup) {
-        await refreshAfterMutation(selectedGroup.id, selectedGroup.groupCode);
+        setFormBanner({ type: 'success', text: msg });
+        await refreshAfterMutation(selectedGroup.id, selectedGroup.groupCode, true);
       }
     } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Delete failed');
+      const msg = err instanceof Error ? err.message : 'Delete failed';
+      setFormBanner({ type: 'error', text: msg });
     } finally {
       setSubmitting(false);
     }
@@ -528,16 +561,18 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleDeactivate = async (group: DataGroup) => {
     if (isReadOnly) return;
     setSubmitting(true);
-    setLocalBanner(null);
+    setToast(null);
+    setFormBanner(null);
     try {
       await api.deactivateDataGroup(group.id);
+      applyClosePanel(true);
       reportSuccess(
         `Deactivated Data Group '${group.name}' (is_active = false). Hidden from active API listings.`
       );
-      applyClosePanel();
       await refreshAfterMutation();
     } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Deactivation failed');
+      const msg = err instanceof Error ? err.message : 'Deactivation failed';
+      setFormBanner({ type: 'error', text: msg });
     } finally {
       setSubmitting(false);
     }
@@ -709,6 +744,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleEntitySelectionChange = useCallback(
     (entityType: StaticDataType, nextIds: string[]) => {
       if (isReadOnly) return;
+      setFormBanner(null);
       setDraftForm((prev) => {
         if (!prev) return prev;
         return {
@@ -741,6 +777,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleDataScopeChange = useCallback(
     (nextScope: DataGroupScope) => {
       if (isReadOnly || isCurrentScopeLocked) return;
+      setFormBanner(null);
       const allowed = new Set(allowedTypesForScope(nextScope));
       setDraftForm((prev) => {
         if (!prev) return prev;
@@ -764,6 +801,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
   const handleAssignmentScopeChange = useCallback(
     (nextIsReusable: boolean, nextTargetFirmId: string) => {
       if (isReadOnly) return;
+      setFormBanner(null);
       setDraftForm((prev) => {
         if (!prev) return prev;
         let nextDataScope = prev.dataScope;
@@ -806,17 +844,11 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
 
   return (
     <div className="space-y-4" data-testid="data-group-management-widget">
-      {localBanner && (
-        <div
-          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
-            localBanner.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-rose-200 bg-rose-50 text-rose-900'
-          }`}
-        >
-          {localBanner.text}
-        </div>
-      )}
+      <FloatingToast
+        toast={toast}
+        onDismiss={() => setToast(null)}
+        testId="data-group-toast"
+      />
 
       {pendingTransition && (
         <UnsavedChangesBanner
@@ -1083,7 +1115,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
                   data-testid="dg-tab-overview"
                   aria-selected={activeDetailTab === 'overview'}
                   aria-controls="panel-dg-overview"
-                  onClick={() => setActiveDetailTab('overview')}
+                  onClick={() => handleDetailTabClick('overview')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     activeDetailTab === 'overview'
                       ? 'bg-slate-900 text-white'
@@ -1118,7 +1150,7 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
                       data-testid={`dg-tab-${meta.staticDataType}`}
                       aria-selected={isActive}
                       aria-controls={`panel-entity-${meta.staticDataType}`}
-                      onClick={() => setActiveDetailTab(meta.staticDataType)}
+                      onClick={() => handleDetailTabClick(meta.staticDataType)}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                         isActive
                           ? 'bg-slate-900 text-white'
@@ -1176,9 +1208,10 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
                   submitting={submitting}
                   activeNameDiff={activeVersionMetaDiffs?.name}
                   activeScopeDiff={activeVersionMetaDiffs?.scope}
-                  onNameChange={(nextName) =>
-                    draftForm && setDraftForm({ ...draftForm, name: nextName })
-                  }
+                  onNameChange={(nextName) => {
+                    setFormBanner(null);
+                    if (draftForm) setDraftForm({ ...draftForm, name: nextName });
+                  }}
                   onDataScopeChange={handleDataScopeChange}
                   onScopeChange={handleAssignmentScopeChange}
                   onDeleteDraft={(id, label, closes) =>
@@ -1229,50 +1262,77 @@ export const DataGroupManagementWidget: React.FC<DataGroupManagementWidgetProps>
             {/* Pinned Footer Actions (Edit Mode Only) */}
             {!isReadOnly && (
               <div
-                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-4 py-3"
+                className="shrink-0 border-t"
                 style={{
                   backgroundColor: 'var(--org-surface-subtle)',
                   borderColor: 'var(--org-border-color)',
                 }}
               >
-                <span className="text-xs text-slate-600">
-                  Total selected: <strong>{totalSelectedItems}</strong> item
-                  {totalSelectedItems === 1 ? '' : 's'} (
-                  {visibleEntityMetas
-                    .map(
-                      (m) =>
-                        `${displayedConfig.itemsByType[m.staticDataType].length} ${m.tabLabel}`
-                    )
-                    .join(' · ')}
-                  )
-                </span>
-
-                <div className="flex items-center gap-2">
-                  {hasUnsavedChanges && (
+                {formBanner && (
+                  <div
+                    role={formBanner.type === 'error' ? 'alert' : 'status'}
+                    data-testid="data-group-form-banner"
+                    className={`flex items-start justify-between gap-2 border-b px-4 py-2 text-xs font-medium ${
+                      formBanner.type === 'success'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-rose-200 bg-rose-50 text-rose-900'
+                    }`}
+                  >
+                    <span>{formBanner.text}</span>
                     <button
                       type="button"
-                      disabled={submitting}
-                      onClick={handleResetChanges}
-                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      onClick={() => setFormBanner(null)}
+                      aria-label="Dismiss message"
+                      className={`shrink-0 rounded px-1 ${
+                        formBanner.type === 'success'
+                          ? 'text-emerald-700 hover:bg-emerald-100'
+                          : 'text-rose-700 hover:bg-rose-100'
+                      }`}
                     >
-                      Reset
+                      &times;
                     </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={submitting || (panelMode === 'detail' && !hasUnsavedChanges)}
-                    data-testid="save-data-group-btn"
-                    className="rounded-lg px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--org-brand-primary)' }}
-                  >
-                    {submitting
-                      ? 'Submitting...'
-                      : panelMode === 'create'
-                        ? 'Create Data Group (Submit for Approval)'
-                        : selectedGroup?.status === 'ACTIVE'
-                          ? 'Save Draft for 4-Eyes Approval'
-                          : 'Update Pending Draft'}
-                  </button>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <span className="text-xs text-slate-600">
+                    Total selected: <strong>{totalSelectedItems}</strong> item
+                    {totalSelectedItems === 1 ? '' : 's'} (
+                    {visibleEntityMetas
+                      .map(
+                        (m) =>
+                          `${displayedConfig.itemsByType[m.staticDataType].length} ${m.tabLabel}`
+                      )
+                      .join(' · ')}
+                    )
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    {hasUnsavedChanges && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleResetChanges}
+                        className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={submitting || (panelMode === 'detail' && !hasUnsavedChanges)}
+                      data-testid="save-data-group-btn"
+                      className="rounded-lg px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--org-brand-primary)' }}
+                    >
+                      {submitting
+                        ? 'Submitting...'
+                        : panelMode === 'create'
+                          ? 'Create Data Group (Submit for Approval)'
+                          : selectedGroup?.status === 'ACTIVE'
+                            ? 'Save Draft for 4-Eyes Approval'
+                            : 'Update Pending Draft'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
