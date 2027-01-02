@@ -75,6 +75,15 @@ public class FirmEntitlementAdminController {
         return entitlementService.updateUserEntitlements(principal, userId, request);
     }
 
+    @PutMapping("/users/{userId}/ext-changes")
+    public AdminDtos.ExternalUserChangesResponse submitExternalUserChanges(
+            @AuthenticationPrincipal IasUserPrincipal principal,
+            @PathVariable String userId,
+            @Valid @RequestBody AdminDtos.ExternalUserChangesRequest request
+    ) {
+        return entitlementService.submitExternalUserChanges(principal, userId, request);
+    }
+
     @GetMapping("/assignments/data-groups")
     public List<AdminDtos.DataGroupAssignmentDto> listAssignments(
             @AuthenticationPrincipal IasUserPrincipal principal,

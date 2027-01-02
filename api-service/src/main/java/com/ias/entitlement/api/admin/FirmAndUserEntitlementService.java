@@ -399,6 +399,170 @@ public class FirmAndUserEntitlementService {
         return getUserEntitlements(caller, user.loginId());
     }
 
+    @Transactional
+    public AdminDtos.ExternalUserChangesResponse submitExternalUserChanges(
+            IasUserPrincipal caller,
+            String userId,
+            AdminDtos.ExternalUserChangesRequest request
+    ) {
+        if (!"MFE_ADMIN_EXT".equalsIgnoreCase(caller.role())) {
+            throw AdminProblemException.forbidden(
+                    "ext-admin-required",
+                    "Only MFE_ADMIN_EXT can submit bundled external user changes"
+            );
+        }
+        if (request == null) {
+            throw AdminProblemException.badRequest("missing-request", "Request body is required");
+        }
+
+        AdminDtos.UserDirectoryRecord targetUser = directoryService.findUserRecord(userId)
+                .orElseThrow(() -> AdminProblemException.notFound("user-not-found", "User '" + userId + "' was not found"));
+
+        String callerFirm = caller.externalFirm();
+        if (!"External".equalsIgnoreCase(targetUser.userType())
+                || callerFirm == null
+                || !callerFirm.equalsIgnoreCase(targetUser.externalFirm())) {
+            throw AdminProblemException.forbidden(
+                    "cross-firm-access-denied",
+                    "MFE_ADMIN_EXT can manage users strictly in own firm '" + callerFirm + "'"
+            );
+        }
+
+        AdminDtos.FirmSummaryDto firm = loadFirmOrThrow(callerFirm);
+        boolean immediate = !firm.makerCheckerEnabled();
+        boolean anyChange = false;
+        List<String> appliedEntitlementCodes = null;
+        List<Map<String, Object>> appliedSubsetAudits = new ArrayList<>();
+
+        // 1. Workflow Entitlements (optional)
+        if (request.entitlementCodes() != null) {
+            List<String> requestedCodes = normalizeCodes(request.entitlementCodes());
+            Map<String, String> defIdByCode = loadActiveEntitlementIdByCode();
+            Set<String> activeFirmCeiling = new LinkedHashSet<>(loadEffectiveFirmEntitlementCodes(callerFirm));
+
+            for (String code : requestedCodes) {
+                if (!defIdByCode.containsKey(code)) {
+                    throw AdminProblemException.badRequest(
+                            "unknown-entitlement-code",
+                            "Entitlement code '" + code + "' does not exist in active entitlement_definitions"
+                    );
+                }
+                if (!activeFirmCeiling.contains(code)) {
+                    throw AdminProblemException.badRequest(
+                            "exceeds-firm-entitlement-ceiling",
+                            "Entitlement '" + code + "' is not active in firm_entitlements ceiling for firm '" + callerFirm + "'",
+                            Map.of("firmId", callerFirm, "offendingCode", code, "firmCeiling", activeFirmCeiling)
+                    );
+                }
+            }
+
+            Set<String> currentEffectiveSet = computeCurrentEffectiveUserEntitlementSet(targetUser.loginId(), activeFirmCeiling);
+            Set<String> requestedSet = new LinkedHashSet<>(requestedCodes);
+
+            if (!requestedSet.equals(currentEffectiveSet)) {
+                anyChange = true;
+                appliedEntitlementCodes = requestedCodes;
+                if (immediate) {
+                    userEntitlementRepository.deleteAllByUserId(targetUser.loginId());
+                    List<UserEntitlementEntity> newEntities = requestedCodes.stream()
+                            .map(code -> UserEntitlementEntity.builder()
+                                    .userId(targetUser.loginId())
+                                    .firmId(callerFirm)
+                                    .entitlementId(defIdByCode.get(code))
+                                    .status("ACTIVE")
+                                    .makerId(caller.loginId())
+                                    .checkerId(caller.loginId())
+                                    .build())
+                            .toList();
+                    if (!newEntities.isEmpty()) {
+                        userEntitlementRepository.saveAllAndFlush(newEntities);
+                    }
+                } else {
+                    stagePendingUserEntitlements(caller.loginId(), targetUser.loginId(), callerFirm, requestedCodes, defIdByCode);
+                }
+            }
+        }
+
+        // 2. Data Group Subsets (optional list)
+        if (request.dataGroupSubsets() != null && !request.dataGroupSubsets().isEmpty()) {
+            AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
+                    regionEvaluationService.evaluatePolicyForFirm(callerFirm);
+            Map<String, AdminDtos.UserDataGroupSubsetUpdate> dedupedByGroupId = new LinkedHashMap<>();
+            for (AdminDtos.UserDataGroupSubsetUpdate update : request.dataGroupSubsets()) {
+                dedupedByGroupId.put(update.dataGroupId().trim(), update);
+            }
+
+            for (AdminDtos.UserDataGroupSubsetUpdate update : dedupedByGroupId.values()) {
+                DataGroupSummary group = dataGroupRepository.findProjectedById(update.dataGroupId().trim())
+                        .orElseThrow(() -> AdminProblemException.notFound(
+                                "data-group-not-found",
+                                "Data Group '" + update.dataGroupId() + "' was not found"
+                        ));
+                if (!group.active() || !"ACTIVE".equals(group.status())) {
+                    throw AdminProblemException.badRequest(
+                            "data-group-not-approved",
+                            "Only ACTIVE approved Data Groups can be assigned (current status: " + group.status() + ")"
+                    );
+                }
+
+                SubsetApplyResult result = applyExtSubsetForUser(
+                        caller,
+                        targetUser,
+                        callerFirm,
+                        group,
+                        update.subsetItemIds(),
+                        firmPolicy,
+                        immediate
+                );
+                if (result.changed()) {
+                    anyChange = true;
+                    appliedSubsetAudits.add(Map.of(
+                            "dataGroupId", group.id(),
+                            "subsetItemIds", result.subsetItemIds(),
+                            "status", result.status()
+                    ));
+                }
+            }
+        }
+
+        if (!anyChange) {
+            throw AdminProblemException.conflict(
+                    "no-changes-to-submit",
+                    "No changes detected for user '" + targetUser.loginId() + "'. Nothing was submitted."
+            );
+        }
+
+        // Keep makerId consistent across all pending items in this user's bundle for SOD-02
+        if (!immediate) {
+            userEntitlementRepository.updatePendingMakerId(targetUser.loginId(), caller.loginId());
+            dataGroupAssignmentRepository.updatePendingExtUserMakerId(targetUser.loginId(), caller.loginId());
+        }
+
+        String overallStatus = immediate ? "ACTIVE" : "PENDING_APPROVAL";
+        Map<String, Object> auditDetails = new LinkedHashMap<>();
+        auditDetails.put("userId", targetUser.loginId());
+        auditDetails.put("status", overallStatus);
+        if (appliedEntitlementCodes != null) {
+            auditDetails.put("entitlements", appliedEntitlementCodes);
+        }
+        if (!appliedSubsetAudits.isEmpty()) {
+            auditDetails.put("dataGroupSubsets", appliedSubsetAudits);
+        }
+        auditLogService.logAdminAction(
+                caller,
+                immediate ? "ACTIVATE_EXT_USER_CHANGES" : "SUBMIT_EXT_USER_CHANGES",
+                "USER_BUNDLE:" + targetUser.loginId(),
+                callerFirm,
+                auditDetails
+        );
+
+        AdminDtos.UserEntitlementsResponse refreshedEntitlements = getUserEntitlements(caller, targetUser.loginId());
+        List<AdminDtos.DataGroupAssignmentDto> refreshedAssignments =
+                listAssignments(caller, callerFirm, targetUser.loginId());
+
+        return new AdminDtos.ExternalUserChangesResponse(refreshedEntitlements, refreshedAssignments, overallStatus);
+    }
+
     // ==================== DATA GROUP ASSIGNMENTS & SUBSETTING ====================
 
     public List<AdminDtos.DataGroupAssignmentDto> listAssignments(
@@ -659,6 +823,71 @@ public class FirmAndUserEntitlementService {
             );
         }
 
+        AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
+                regionEvaluationService.evaluatePolicyForFirm(callerFirm);
+        AdminDtos.FirmSummaryDto firm = loadFirmOrThrow(callerFirm);
+        boolean immediate = !firm.makerCheckerEnabled();
+
+        SubsetApplyResult result = applyExtSubsetForUser(
+                caller,
+                targetUser,
+                callerFirm,
+                group,
+                request.subsetItemIds(),
+                firmPolicy,
+                immediate
+        );
+        if (!result.changed()) {
+            throw AdminProblemException.conflict(
+                    "no-changes-to-submit",
+                    "No changes detected: the submitted Data Group subset is already active or pending approval for user '"
+                            + targetUser.loginId() + "'"
+            );
+        }
+
+        if (!immediate) {
+            userEntitlementRepository.updatePendingMakerId(targetUser.loginId(), caller.loginId());
+            dataGroupAssignmentRepository.updatePendingExtUserMakerId(targetUser.loginId(), caller.loginId());
+        }
+
+        auditLogService.logAdminAction(
+                caller,
+                immediate ? "ASSIGN_DG_SUBSET_ACTIVE" : "SUBMIT_DATA_GROUP_SUBSET",
+                result.assignmentId(),
+                callerFirm,
+                Map.of(
+                        "userId", targetUser.loginId(),
+                        "dataGroupId", group.id(),
+                        "subsetItemIds", result.subsetItemIds(),
+                        "assignedByRole", "MFE_ADMIN_EXT",
+                        "status", result.status()
+                )
+        );
+
+        return new AdminDtos.DataGroupAssignmentDto(
+                result.assignmentId(),
+                "USER",
+                targetUser.loginId(),
+                callerFirm,
+                group.id(),
+                group.name(),
+                result.subsetItemIds(),
+                "MFE_ADMIN_EXT",
+                result.status(),
+                caller.loginId(),
+                result.checkerId()
+        );
+    }
+
+    private SubsetApplyResult applyExtSubsetForUser(
+            IasUserPrincipal caller,
+            AdminDtos.UserDirectoryRecord targetUser,
+            String callerFirm,
+            DataGroupSummary group,
+            List<String> rawSubsetItemIds,
+            AdminDtos.DataGroupVisibilityPolicyDto firmPolicy,
+            boolean immediate
+    ) {
         boolean firmHoldsGroup = dataGroupAssignmentRepository.existsByTargetTypeAndExternalFirmAndDataGroupIdAndStatus(
                 "FIRM",
                 callerFirm,
@@ -672,20 +901,17 @@ public class FirmAndUserEntitlementService {
             );
         }
 
-        AdminDtos.DataGroupVisibilityPolicyDto firmPolicy =
-                regionEvaluationService.evaluatePolicyForFirm(callerFirm);
-
         Map<String, String> itemTypeByStaticId = new LinkedHashMap<>();
         for (DataGroupItemRepository.GroupItemSummary item : dataGroupItemRepository.findSummariesByDataGroupId(group.id())) {
             itemTypeByStaticId.put(item.staticDataId(), item.staticDataType());
         }
 
-        List<String> subsetIds = request.subsetItemIds() == null
+        List<String> subsetIds = rawSubsetItemIds == null
                 ? itemTypeByStaticId.entrySet().stream()
                         .filter(e -> regionEvaluationService.isStaticDataTypeVisible(e.getValue(), firmPolicy))
                         .map(Map.Entry::getKey)
                         .toList()
-                : request.subsetItemIds().stream().map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+                : rawSubsetItemIds.stream().map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
 
         if (subsetIds.isEmpty()) {
             throw AdminProblemException.badRequest(
@@ -711,10 +937,33 @@ public class FirmAndUserEntitlementService {
             }
         }
 
-        AdminDtos.FirmSummaryDto firm = loadFirmOrThrow(callerFirm);
-        boolean immediate = !firm.makerCheckerEnabled();
-        String status = immediate ? "ACTIVE" : "PENDING_APPROVAL";
-        String checkerId = immediate ? caller.loginId() : null;
+        Set<String> allGroupItemIds = itemTypeByStaticId.keySet();
+        List<DataGroupAssignmentRepository.AssignmentSummary> existingRows =
+                dataGroupAssignmentRepository.findUserGroupAssignments(targetUser.loginId(), group.id());
+
+        DataGroupAssignmentRepository.AssignmentSummary existingPending = existingRows.stream()
+                .filter(a -> "PENDING_APPROVAL".equals(a.status()))
+                .findFirst()
+                .orElse(null);
+        DataGroupAssignmentRepository.AssignmentSummary existingActive = existingRows.stream()
+                .filter(a -> "ACTIVE".equals(a.status()))
+                .findFirst()
+                .orElse(null);
+
+        Set<String> requestedSet = new LinkedHashSet<>(subsetIds);
+        Set<String> activeSet = existingActive != null
+                ? normalizeExistingSubsetIds(existingActive.subsetItemIds(), allGroupItemIds)
+                : null;
+        Set<String> effectiveSet = existingPending != null
+                ? normalizeExistingSubsetIds(existingPending.subsetItemIds(), allGroupItemIds)
+                : activeSet;
+
+        if (effectiveSet != null && requestedSet.equals(effectiveSet)) {
+            String currentId = existingPending != null ? existingPending.id() : existingActive.id();
+            String currentStatus = existingPending != null ? existingPending.status() : existingActive.status();
+            String currentChecker = existingPending != null ? existingPending.checkerId() : existingActive.checkerId();
+            return new SubsetApplyResult(false, currentId, subsetIds, currentStatus, currentChecker);
+        }
 
         if (immediate) {
             dataGroupAssignmentRepository.deleteByTargetTypeAndUserIdAndDataGroupId(
@@ -722,6 +971,33 @@ public class FirmAndUserEntitlementService {
                     targetUser.loginId(),
                     group.id()
             );
+            String assignmentId = "ASN-SUB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+            dataGroupAssignmentRepository.saveAndFlush(DataGroupAssignmentEntity.builder()
+                    .id(assignmentId)
+                    .targetType("USER")
+                    .userId(targetUser.loginId())
+                    .externalFirm(callerFirm)
+                    .dataGroupId(group.id())
+                    .subsetItemIds(subsetIds)
+                    .assignedByRole("MFE_ADMIN_EXT")
+                    .status("ACTIVE")
+                    .makerId(caller.loginId())
+                    .checkerId(caller.loginId())
+                    .build());
+            return new SubsetApplyResult(true, assignmentId, subsetIds, "ACTIVE", caller.loginId());
+        }
+
+        // 4-Eyes ON: always remove any prior pending row for (USER, userId, dataGroupId) to prevent duplicates
+        dataGroupAssignmentRepository.deleteByTargetTypeAndUserIdAndDataGroupIdAndStatus(
+                "USER",
+                targetUser.loginId(),
+                group.id(),
+                "PENDING_APPROVAL"
+        );
+
+        // If reverting a pending change back to the currently ACTIVE subset, no new pending row is needed
+        if (activeSet != null && requestedSet.equals(activeSet)) {
+            return new SubsetApplyResult(true, existingActive.id(), subsetIds, "ACTIVE", existingActive.checkerId());
         }
 
         String assignmentId = "ASN-SUB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
@@ -733,38 +1009,44 @@ public class FirmAndUserEntitlementService {
                 .dataGroupId(group.id())
                 .subsetItemIds(subsetIds)
                 .assignedByRole("MFE_ADMIN_EXT")
-                .status(status)
+                .status("PENDING_APPROVAL")
                 .makerId(caller.loginId())
-                .checkerId(checkerId)
+                .checkerId(null)
                 .build());
+        return new SubsetApplyResult(true, assignmentId, subsetIds, "PENDING_APPROVAL", null);
+    }
 
-        auditLogService.logAdminAction(
-                caller,
-                immediate ? "ASSIGN_DG_SUBSET_ACTIVE" : "SUBMIT_DATA_GROUP_SUBSET",
-                assignmentId,
-                callerFirm,
-                Map.of(
-                        "userId", targetUser.loginId(),
-                        "dataGroupId", group.id(),
-                        "subsetItemIds", subsetIds,
-                        "assignedByRole", "MFE_ADMIN_EXT",
-                        "status", status
-                )
-        );
+    private Set<String> computeCurrentEffectiveUserEntitlementSet(String userId, Set<String> allowedCeiling) {
+        Set<String> effective = new LinkedHashSet<>();
+        for (UserEntitlementSummary row : userEntitlementRepository.findSummariesByUserId(userId)) {
+            if (("ACTIVE".equals(row.status()) || "PENDING_APPROVAL".equals(row.status()))
+                    && allowedCeiling.contains(row.code())) {
+                effective.add(row.code());
+            }
+        }
+        return effective;
+    }
 
-        return new AdminDtos.DataGroupAssignmentDto(
-                assignmentId,
-                "USER",
-                targetUser.loginId(),
-                callerFirm,
-                group.id(),
-                group.name(),
-                subsetIds,
-                "MFE_ADMIN_EXT",
-                status,
-                caller.loginId(),
-                checkerId
-        );
+    private static Set<String> normalizeExistingSubsetIds(List<String> storedIds, Set<String> allGroupItemIds) {
+        if (storedIds == null || storedIds.isEmpty()) {
+            return new LinkedHashSet<>(allGroupItemIds);
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String id : storedIds) {
+            if (allGroupItemIds.contains(id)) {
+                normalized.add(id);
+            }
+        }
+        return normalized;
+    }
+
+    private record SubsetApplyResult(
+            boolean changed,
+            String assignmentId,
+            List<String> subsetItemIds,
+            String status,
+            String checkerId
+    ) {
     }
 
     private void stagePendingUserEntitlements(

@@ -190,6 +190,22 @@ export interface DataGroupAssignment {
   checkerId: string | null;
 }
 
+export interface UserDataGroupSubsetUpdate {
+  dataGroupId: string;
+  subsetItemIds: string[];
+}
+
+export interface ExternalUserChangesRequest {
+  entitlementCodes?: string[];
+  dataGroupSubsets?: UserDataGroupSubsetUpdate[];
+}
+
+export interface ExternalUserChangesResponse {
+  entitlements: UserEntitlementsResponse;
+  assignments: DataGroupAssignment[];
+  status: 'ACTIVE' | 'PENDING_APPROVAL' | string;
+}
+
 export interface DisableUserResponse {
   userId: string;
   externalFirm: string;
@@ -226,7 +242,13 @@ export interface EntitlementSetDiff {
 
 export interface PendingApprovalItem {
   recordId: string;
-  entityType: 'DATA_GROUP' | 'DATA_GROUP_ASSIGNMENT' | 'FIRM_CEILING' | 'USER_ENTITLEMENT' | string;
+  entityType:
+    | 'DATA_GROUP'
+    | 'DATA_GROUP_ASSIGNMENT'
+    | 'FIRM_CEILING'
+    | 'USER_ENTITLEMENT'
+    | 'USER_ACCESS_BUNDLE'
+    | string;
   title: string;
   summary: string;
   region: string | null;
@@ -238,6 +260,7 @@ export interface PendingApprovalItem {
   dataGroupDiff: DataGroupDiff | null;
   entitlementDiff: EntitlementSetDiff | null;
   assignmentDetail: DataGroupAssignment | null;
+  assignmentDetails?: DataGroupAssignment[] | null;
 }
 
 export interface ApprovalActionResponse {

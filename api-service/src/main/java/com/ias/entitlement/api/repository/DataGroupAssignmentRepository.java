@@ -144,6 +144,77 @@ public interface DataGroupAssignmentRepository extends JpaRepository<DataGroupAs
     @Query("UPDATE DataGroupAssignmentEntity a SET a.status = 'ACTIVE', a.checkerId = :checkerId WHERE a.id = :id")
     int promoteAssignment(@Param("id") String id, @Param("checkerId") String checkerId);
 
+    @Query("""
+            SELECT new com.ias.entitlement.api.repository.DataGroupAssignmentRepository$AssignmentSummary(
+                a.id, a.targetType, a.userId, a.externalFirm, a.dataGroupId,
+                g.name, a.subsetItemIds, a.assignedByRole,
+                a.status, a.makerId, a.checkerId
+            )
+            FROM DataGroupAssignmentEntity a
+            JOIN a.dataGroup g
+            WHERE a.targetType = 'USER'
+              AND LOWER(a.userId) = LOWER(:userId)
+              AND a.dataGroupId = :dataGroupId
+              AND a.status IN ('ACTIVE', 'PENDING_APPROVAL')
+            ORDER BY a.status ASC, a.id ASC
+            """)
+    List<AssignmentSummary> findUserGroupAssignments(
+            @Param("userId") String userId,
+            @Param("dataGroupId") String dataGroupId
+    );
+
+    @Query("""
+            SELECT new com.ias.entitlement.api.repository.DataGroupAssignmentRepository$AssignmentSummary(
+                a.id, a.targetType, a.userId, a.externalFirm, a.dataGroupId,
+                g.name, a.subsetItemIds, a.assignedByRole,
+                a.status, a.makerId, a.checkerId
+            )
+            FROM DataGroupAssignmentEntity a
+            JOIN a.dataGroup g
+            WHERE a.targetType = 'USER'
+              AND LOWER(a.userId) = LOWER(:userId)
+              AND a.assignedByRole = 'MFE_ADMIN_EXT'
+              AND a.status = 'PENDING_APPROVAL'
+            ORDER BY a.id ASC
+            """)
+    List<AssignmentSummary> findPendingExtUserAssignments(@Param("userId") String userId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            DELETE FROM DataGroupAssignmentEntity a
+            WHERE a.targetType = :targetType
+              AND LOWER(a.userId) = LOWER(:userId)
+              AND a.dataGroupId = :dataGroupId
+              AND a.status = :status
+            """)
+    int deleteByTargetTypeAndUserIdAndDataGroupIdAndStatus(
+            @Param("targetType") String targetType,
+            @Param("userId") String userId,
+            @Param("dataGroupId") String dataGroupId,
+            @Param("status") String status
+    );
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE DataGroupAssignmentEntity a
+            SET a.makerId = :makerId
+            WHERE a.targetType = 'USER'
+              AND LOWER(a.userId) = LOWER(:userId)
+              AND a.assignedByRole = 'MFE_ADMIN_EXT'
+              AND a.status = 'PENDING_APPROVAL'
+            """)
+    int updatePendingExtUserMakerId(@Param("userId") String userId, @Param("makerId") String makerId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            DELETE FROM DataGroupAssignmentEntity a
+            WHERE a.targetType = 'USER'
+              AND LOWER(a.userId) = LOWER(:userId)
+              AND a.assignedByRole = 'MFE_ADMIN_EXT'
+              AND a.status = 'PENDING_APPROVAL'
+            """)
+    int deletePendingExtUserAssignments(@Param("userId") String userId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM DataGroupAssignmentEntity a WHERE a.id = :id AND a.status = 'PENDING_APPROVAL'")
     int deletePendingById(@Param("id") String id);

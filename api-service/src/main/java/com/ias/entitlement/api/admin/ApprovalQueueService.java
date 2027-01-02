@@ -35,6 +35,7 @@ public class ApprovalQueueService {
     public static final String TYPE_ASSIGNMENT = "DATA_GROUP_ASSIGNMENT";
     public static final String TYPE_FIRM_CEILING = "FIRM_CEILING";
     public static final String TYPE_USER_ENTITLEMENT = "USER_ENTITLEMENT";
+    public static final String TYPE_USER_BUNDLE = "USER_ACCESS_BUNDLE";
 
     private final DataGroupRepository dataGroupRepository;
     private final DataGroupItemRepository dataGroupItemRepository;
@@ -60,13 +61,11 @@ public class ApprovalQueueService {
         if ("MFE_ADMIN_EXT".equals(role)) {
             String firm = caller.externalFirm();
             if (firm != null && !firm.isBlank()) {
-                items.addAll(loadPendingAssignments(caller, true, firm));
-                items.addAll(loadPendingUserEntitlements(caller, true, firm));
+                items.addAll(loadPendingExternalUserBundles(caller, firm));
             }
         }
         if ("IT_SUPPORT_RO".equals(role)) {
-            items.addAll(loadPendingAssignments(caller, true, null));
-            items.addAll(loadPendingUserEntitlements(caller, true, null));
+            items.addAll(loadPendingExternalUserBundles(caller, null));
         }
 
         return items;
@@ -83,6 +82,7 @@ public class ApprovalQueueService {
             case TYPE_ASSIGNMENT -> promoteAssignment(caller, target.key());
             case TYPE_FIRM_CEILING -> promoteFirmCeiling(caller, target.key());
             case TYPE_USER_ENTITLEMENT -> promoteUserEntitlements(caller, target.key());
+            case TYPE_USER_BUNDLE -> promoteExternalUserBundle(caller, target.key());
             default -> throw AdminProblemException.badRequest("unknown-approval-type", "Unsupported approval type");
         }
 
@@ -118,6 +118,7 @@ public class ApprovalQueueService {
             case TYPE_ASSIGNMENT -> rejectAssignment(target.key());
             case TYPE_FIRM_CEILING -> rejectFirmCeiling(target.key());
             case TYPE_USER_ENTITLEMENT -> rejectUserEntitlements(target.key());
+            case TYPE_USER_BUNDLE -> rejectExternalUserBundle(target.key());
             default -> throw AdminProblemException.badRequest("unknown-approval-type", "Unsupported approval type");
         }
 
@@ -188,6 +189,21 @@ public class ApprovalQueueService {
     private void rejectUserEntitlements(String userId) {
         userEntitlementRepository.deleteByUserIdAndStatus(userId, "PENDING_APPROVAL");
         userEntitlementRepository.restorePendingRevocations(userId);
+    }
+
+    private void promoteExternalUserBundle(IasUserPrincipal caller, String userId) {
+        promoteUserEntitlements(caller, userId);
+        List<AssignmentSummary> pendingAssignments =
+                dataGroupAssignmentRepository.findPendingExtUserAssignments(userId);
+        for (AssignmentSummary asn : pendingAssignments) {
+            dataGroupAssignmentRepository.deleteDuplicateActiveAssignmentsForPending(asn.id());
+            dataGroupAssignmentRepository.promoteAssignment(asn.id(), caller.loginId());
+        }
+    }
+
+    private void rejectExternalUserBundle(String userId) {
+        rejectUserEntitlements(userId);
+        dataGroupAssignmentRepository.deletePendingExtUserAssignments(userId);
     }
 
     // ==================== QUEUE LOADERS & DIFF BUILDERS ====================
@@ -466,6 +482,138 @@ public class ApprovalQueueService {
         return result;
     }
 
+    private List<AdminDtos.PendingApprovalItemDto> loadPendingExternalUserBundles(
+            IasUserPrincipal caller,
+            String firmFilter
+    ) {
+        Map<String, List<AdminDtos.DataGroupAssignmentDto>> assignmentsByUser = new LinkedHashMap<>();
+        Map<String, String> firmByUser = new LinkedHashMap<>();
+        Map<String, Set<String>> makersByUser = new LinkedHashMap<>();
+
+        for (AssignmentSummary row : dataGroupAssignmentRepository.findPendingAssignmentSummaries()) {
+            if (!"MFE_ADMIN_EXT".equalsIgnoreCase(row.assignedByRole())) {
+                continue;
+            }
+            if (row.userId() == null || row.userId().isBlank()) {
+                continue;
+            }
+            if (firmFilter != null && !firmFilter.equalsIgnoreCase(row.externalFirm())) {
+                continue;
+            }
+            AdminDtos.DataGroupAssignmentDto dto = new AdminDtos.DataGroupAssignmentDto(
+                    row.id(),
+                    row.targetType(),
+                    row.userId(),
+                    row.externalFirm(),
+                    row.dataGroupId(),
+                    row.dataGroupName(),
+                    row.subsetItemIds() != null ? row.subsetItemIds() : List.of(),
+                    row.assignedByRole(),
+                    row.status(),
+                    row.makerId(),
+                    row.checkerId()
+            );
+            assignmentsByUser.computeIfAbsent(row.userId(), ignored -> new ArrayList<>()).add(dto);
+            if (row.externalFirm() != null && !row.externalFirm().isBlank()) {
+                firmByUser.putIfAbsent(row.userId(), row.externalFirm());
+            }
+            if (row.makerId() != null && !row.makerId().isBlank()) {
+                makersByUser.computeIfAbsent(row.userId(), ignored -> new LinkedHashSet<>()).add(row.makerId());
+            }
+        }
+
+        Map<String, AdminDtos.EntitlementSetDiffDto> entDiffByUser = new LinkedHashMap<>();
+        List<String> pendingUserIds = userEntitlementRepository.findDistinctPendingUserIds();
+        if (!pendingUserIds.isEmpty()) {
+            Map<String, List<UserEntitlementSummary>> rowsByUser = new LinkedHashMap<>();
+            for (UserEntitlementSummary row : userEntitlementRepository.findSummariesByUserIdIn(pendingUserIds)) {
+                rowsByUser.computeIfAbsent(row.userId(), ignored -> new ArrayList<>()).add(row);
+            }
+            for (String userId : pendingUserIds) {
+                List<UserEntitlementSummary> userRows = rowsByUser.getOrDefault(userId, List.of());
+                List<UserEntitlementSummary> pendingRows = userRows.stream()
+                        .filter(r -> "PENDING_APPROVAL".equals(r.status()) || "PENDING_REVOKE".equals(r.status()))
+                        .toList();
+                if (pendingRows.isEmpty()) {
+                    continue;
+                }
+                String firmId = pendingRows.get(0).firmId();
+                if (firmId == null || firmId.isBlank()) {
+                    continue; // Internal user managed by GIDA
+                }
+                if (firmFilter != null && !firmFilter.equalsIgnoreCase(firmId)) {
+                    continue;
+                }
+
+                List<String> activeCodes = new ArrayList<>();
+                List<String> addCodes = new ArrayList<>();
+                List<String> removeCodes = new ArrayList<>();
+                for (UserEntitlementSummary r : userRows) {
+                    if ("ACTIVE".equals(r.status())) {
+                        activeCodes.add(r.code());
+                    } else if ("PENDING_REVOKE".equals(r.status())) {
+                        activeCodes.add(r.code());
+                        removeCodes.add(r.code());
+                    } else if ("PENDING_APPROVAL".equals(r.status())) {
+                        addCodes.add(r.code());
+                    }
+                }
+                entDiffByUser.put(userId, new AdminDtos.EntitlementSetDiffDto(activeCodes, addCodes, removeCodes));
+                firmByUser.putIfAbsent(userId, firmId);
+                for (UserEntitlementSummary pr : pendingRows) {
+                    if (pr.makerId() != null && !pr.makerId().isBlank()) {
+                        makersByUser.computeIfAbsent(userId, ignored -> new LinkedHashSet<>()).add(pr.makerId());
+                    }
+                }
+            }
+        }
+
+        Set<String> allUserIds = new LinkedHashSet<>();
+        allUserIds.addAll(entDiffByUser.keySet());
+        allUserIds.addAll(assignmentsByUser.keySet());
+
+        List<AdminDtos.PendingApprovalItemDto> result = new ArrayList<>(allUserIds.size());
+        for (String userId : allUserIds) {
+            AdminDtos.EntitlementSetDiffDto entDiff = entDiffByUser.get(userId);
+            List<AdminDtos.DataGroupAssignmentDto> userAssignments =
+                    assignmentsByUser.getOrDefault(userId, List.of());
+            String firmId = firmByUser.get(userId);
+            Set<String> makers = makersByUser.getOrDefault(userId, Set.of());
+            String primaryMaker = makers.isEmpty() ? "unknown" : makers.iterator().next();
+            boolean selfBlocked = makers.stream().anyMatch(m -> caller.loginId().equalsIgnoreCase(m));
+
+            List<String> summaryParts = new ArrayList<>();
+            if (entDiff != null) {
+                summaryParts.add(
+                        "Entitlements (+" + entDiff.proposedAddCodes().size()
+                                + ", -" + entDiff.proposedRemoveCodes().size() + ")"
+                );
+            }
+            if (!userAssignments.isEmpty()) {
+                int dgCount = userAssignments.size();
+                summaryParts.add(dgCount + " Data Group subset" + (dgCount == 1 ? "" : "s"));
+            }
+
+            result.add(new AdminDtos.PendingApprovalItemDto(
+                    "USER_BUNDLE:" + userId,
+                    TYPE_USER_BUNDLE,
+                    "External User Changes: " + userId,
+                    String.join(" · ", summaryParts),
+                    null,
+                    firmId,
+                    userId,
+                    "PENDING_APPROVAL",
+                    primaryMaker,
+                    selfBlocked,
+                    null,
+                    entDiff,
+                    null,
+                    userAssignments.isEmpty() ? null : userAssignments
+            ));
+        }
+        return result;
+    }
+
     // ==================== RESOLUTION & SOD-02 ENFORCEMENT ====================
 
     private ResolvedTarget resolvePendingTarget(String rawRecordId) {
@@ -485,6 +633,11 @@ public class ApprovalQueueService {
                             "No pending firm ceiling approval found for '" + firmId + "'"
                     ));
             return new ResolvedTarget("FIRM_ENT:" + firmId, TYPE_FIRM_CEILING, firmId, makerId, firmId, false);
+        }
+
+        if (trimmed.startsWith("USER_BUNDLE:")) {
+            String userId = trimmed.substring("USER_BUNDLE:".length());
+            return resolveExternalUserBundleTarget(userId);
         }
 
         if (trimmed.startsWith("USER_ENT:")) {
@@ -525,6 +678,38 @@ public class ApprovalQueueService {
         throw AdminProblemException.notFound(
                 "pending-approval-not-found",
                 "Pending approval record '" + rawRecordId + "' was not found"
+        );
+    }
+
+    private ResolvedTarget resolveExternalUserBundleTarget(String userId) {
+        List<UserEntitlementSummary> pendingEnts = userEntitlementRepository.findSummariesByUserId(userId).stream()
+                .filter(s -> ("PENDING_APPROVAL".equals(s.status()) || "PENDING_REVOKE".equals(s.status()))
+                        && s.firmId() != null && !s.firmId().isBlank())
+                .toList();
+        List<AssignmentSummary> pendingAsns =
+                dataGroupAssignmentRepository.findPendingExtUserAssignments(userId);
+
+        if (pendingEnts.isEmpty() && pendingAsns.isEmpty()) {
+            throw AdminProblemException.notFound(
+                    "pending-approval-not-found",
+                    "No pending external user changes found for '" + userId + "'"
+            );
+        }
+
+        String firmId = !pendingEnts.isEmpty()
+                ? pendingEnts.get(0).firmId()
+                : pendingAsns.get(0).externalFirm();
+        String makerId = !pendingEnts.isEmpty()
+                ? pendingEnts.get(0).makerId()
+                : pendingAsns.get(0).makerId();
+
+        return new ResolvedTarget(
+                "USER_BUNDLE:" + userId,
+                TYPE_USER_BUNDLE,
+                userId,
+                makerId,
+                firmId,
+                true
         );
     }
 
@@ -569,7 +754,7 @@ public class ApprovalQueueService {
                     );
                 }
             }
-            case TYPE_ASSIGNMENT, TYPE_USER_ENTITLEMENT -> {
+            case TYPE_ASSIGNMENT, TYPE_USER_ENTITLEMENT, TYPE_USER_BUNDLE -> {
                 if (target.isExternalFirmScoped()) {
                     if (!"MFE_ADMIN_EXT".equals(role)
                             || caller.externalFirm() == null

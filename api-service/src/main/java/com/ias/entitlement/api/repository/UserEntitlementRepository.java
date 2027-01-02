@@ -124,6 +124,14 @@ public interface UserEntitlementRepository extends JpaRepository<UserEntitlement
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE UserEntitlementEntity ue
+            SET ue.makerId = :makerId
+            WHERE ue.userId = :userId AND ue.status IN ('PENDING_APPROVAL', 'PENDING_REVOKE')
+            """)
+    int updatePendingMakerId(@Param("userId") String userId, @Param("makerId") String makerId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE UserEntitlementEntity ue
             SET ue.status = 'ACTIVE'
             WHERE ue.userId = :userId AND ue.status = 'PENDING_REVOKE'
             """)

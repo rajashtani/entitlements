@@ -253,6 +253,25 @@ public final class AdminDtos {
     ) {
     }
 
+    public record UserDataGroupSubsetUpdate(
+            @NotBlank(message = "dataGroupId is required") String dataGroupId,
+            List<String> subsetItemIds
+    ) {
+    }
+
+    public record ExternalUserChangesRequest(
+            List<String> entitlementCodes,
+            List<@Valid UserDataGroupSubsetUpdate> dataGroupSubsets
+    ) {
+    }
+
+    public record ExternalUserChangesResponse(
+            UserEntitlementsResponse entitlements,
+            List<DataGroupAssignmentDto> assignments,
+            String status
+    ) {
+    }
+
     public record DisableUserResponse(
             String userId,
             String externalFirm,
@@ -305,8 +324,41 @@ public final class AdminDtos {
             boolean selfApprovalBlocked,
             DataGroupDiffDto dataGroupDiff,
             EntitlementSetDiffDto entitlementDiff,
-            DataGroupAssignmentDto assignmentDetail
+            DataGroupAssignmentDto assignmentDetail,
+            List<DataGroupAssignmentDto> assignmentDetails
     ) {
+        public PendingApprovalItemDto(
+                String recordId,
+                String entityType,
+                String title,
+                String summary,
+                String region,
+                String targetFirm,
+                String targetUserId,
+                String status,
+                String makerId,
+                boolean selfApprovalBlocked,
+                DataGroupDiffDto dataGroupDiff,
+                EntitlementSetDiffDto entitlementDiff,
+                DataGroupAssignmentDto assignmentDetail
+        ) {
+            this(
+                    recordId,
+                    entityType,
+                    title,
+                    summary,
+                    region,
+                    targetFirm,
+                    targetUserId,
+                    status,
+                    makerId,
+                    selfApprovalBlocked,
+                    dataGroupDiff,
+                    entitlementDiff,
+                    assignmentDetail,
+                    null
+            );
+        }
     }
 
     public record ApprovalActionResponse(

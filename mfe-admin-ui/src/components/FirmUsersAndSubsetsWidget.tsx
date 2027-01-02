@@ -6,9 +6,11 @@ import type {
   DataGroupVisibilityPolicy,
   DualListOption,
   EntitlementDefinition,
+  ExternalUserChangesRequest,
   FirmEntitlementsResponse,
   FirmSummary,
   StaticDataType,
+  UserDataGroupSubsetUpdate,
   UserEntitlementsResponse,
   UserSearchResult,
 } from '../types/admin';
@@ -379,93 +381,11 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     [isEffectiveReadOnly, selectedDataGroupId, firmGroups]
   );
 
-  const handleResetCurrentGroupDraft = useCallback(() => {
-    if (!selectedDataGroupId) return;
-    setDraftSubsetsByGroupId((prev) => ({
-      ...prev,
-      [selectedDataGroupId]: initialSubsetsByGroupId[selectedDataGroupId] ?? [],
-    }));
-  }, [selectedDataGroupId, initialSubsetsByGroupId]);
-
-  const handleSaveUserEntitlements = async () => {
-    if (isEffectiveReadOnly || !selectedUser) return;
-    setSubmitting(true);
+  const handleResetAllChanges = useCallback(() => {
+    setCheckedUserCodes(initialCheckedUserCodes);
+    setDraftSubsetsByGroupId(initialSubsetsByGroupId);
     dismissToast();
-    try {
-      const updated = await api.updateUserEntitlements(selectedUser.loginId, checkedUserCodes);
-      setUserDetail(updated);
-
-      const ceilingSet = new Set(firmCeiling?.activeEntitlements ?? updated.assignableCodes);
-      const pendingRemovalsSet = new Set(updated.pendingRemovals ?? []);
-      const nextCheckedCodes = Array.from(
-        new Set([...updated.activeEntitlements, ...updated.pendingEntitlements])
-      ).filter((code) => ceilingSet.has(code) && !pendingRemovalsSet.has(code));
-
-      setCheckedUserCodes(nextCheckedCodes);
-      setInitialCheckedUserCodes(nextCheckedCodes);
-
-      reportSuccess(
-        makerCheckerOn
-          ? `Submitted entitlements for '${selectedUser.loginId}' to Pending Approvals (requires a second MFE_ADMIN_EXT in ${externalFirm}).`
-          : `Immediately activated entitlements for '${selectedUser.loginId}' (maker_checker_enabled = false).`
-      );
-      await onDataChanged?.();
-    } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Failed to update user entitlements');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSaveSubsetAssignment = async () => {
-    if (isEffectiveReadOnly || !selectedUser || !selectedDataGroupId) return;
-    const targetGroupId = selectedDataGroupId;
-    const rawSubsetIds = draftSubsetsByGroupId[targetGroupId] ?? [];
-    const visibleTypeSet = new Set(visibleSubsetEntities.map((m) => m.staticDataType));
-    const visibleItemIds = new Set(
-      (activeSubsetGroup?.items ?? [])
-        .filter((it) => visibleTypeSet.has(it.staticDataType))
-        .map((it) => it.staticDataId)
-    );
-    const subsetIds = rawSubsetIds.filter((id) => visibleItemIds.has(id));
-    if (subsetIds.length === 0) return;
-
-    setSubmitting(true);
-    dismissToast();
-    try {
-      const asn = await api.assignDataGroup({
-        targetType: 'USER',
-        userId: selectedUser.loginId,
-        dataGroupId: targetGroupId,
-        subsetItemIds: subsetIds,
-      });
-
-      const [freshAsns] = await Promise.all([
-        api.listAssignments({ userId: selectedUser.loginId }),
-        onDataChanged?.(),
-      ]);
-      const userLevelAsns = freshAsns.filter((a) => a.targetType === 'USER');
-      setUserAssignments(userLevelAsns);
-
-      const freshMap = buildSubsetsByGroupMap(firmGroups, userLevelAsns);
-      setInitialSubsetsByGroupId(freshMap);
-      // Reset only the saved group's draft so any unsaved edits on other Data Groups remain preserved
-      setDraftSubsetsByGroupId((prev) => ({
-        ...prev,
-        [targetGroupId]: freshMap[targetGroupId] ?? [],
-      }));
-
-      reportSuccess(
-        asn.status === 'ACTIVE'
-          ? `Immediately activated Data Group subset (${asn.subsetItemIds.length} items) for '${selectedUser.loginId}'.`
-          : `Submitted Data Group subset (${asn.subsetItemIds.length} items) for '${selectedUser.loginId}' to Pending Approvals.`
-      );
-    } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Failed to save Data Group subset');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  }, [initialCheckedUserCodes, initialSubsetsByGroupId, dismissToast]);
 
   const isEntitlementsDirty = useMemo(
     () =>
@@ -476,9 +396,9 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     [isEffectiveReadOnly, selectedUser, userDetail, checkedUserCodes, initialCheckedUserCodes]
   );
 
-  const isSubsetsDirty = useMemo(() => {
-    if (isEffectiveReadOnly || !selectedUser || !userDetail) return false;
-    return firmGroups.some(
+  const dirtyDataGroups = useMemo(() => {
+    if (isEffectiveReadOnly || !selectedUser || !userDetail) return [];
+    return firmGroups.filter(
       (g) =>
         !areStringSetsEqual(
           draftSubsetsByGroupId[g.id] ?? [],
@@ -494,7 +414,94 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     initialSubsetsByGroupId,
   ]);
 
+  const isSubsetsDirty = dirtyDataGroups.length > 0;
   const hasUnsavedChanges = isEntitlementsDirty || isSubsetsDirty;
+
+  const getVisibleSubsetIdsForGroup = useCallback(
+    (group: DataGroup, rawIds: string[]): string[] => {
+      const scopeAllowed = new Set(allowedTypesForScope(group.dataScope));
+      const regionAllowed = firmVisibilityPolicy
+        ? new Set(firmVisibilityPolicy.visibleStaticDataTypes)
+        : null;
+      const visibleItemIds = new Set(
+        group.items
+          .filter(
+            (it) =>
+              scopeAllowed.has(it.staticDataType) &&
+              (!regionAllowed || regionAllowed.has(it.staticDataType))
+          )
+          .map((it) => it.staticDataId)
+      );
+      return rawIds.filter((id) => visibleItemIds.has(id));
+    },
+    [firmVisibilityPolicy]
+  );
+
+  const invalidEmptyDirtyGroups = useMemo(
+    () =>
+      dirtyDataGroups.filter(
+        (g) => getVisibleSubsetIdsForGroup(g, draftSubsetsByGroupId[g.id] ?? []).length === 0
+      ),
+    [dirtyDataGroups, draftSubsetsByGroupId, getVisibleSubsetIdsForGroup]
+  );
+
+  const handleSubmitUserChanges = async () => {
+    if (
+      isEffectiveReadOnly ||
+      !selectedUser ||
+      !hasUnsavedChanges ||
+      invalidEmptyDirtyGroups.length > 0
+    ) {
+      return;
+    }
+
+    const payload: ExternalUserChangesRequest = {};
+    if (isEntitlementsDirty) {
+      payload.entitlementCodes = checkedUserCodes;
+    }
+    if (dirtyDataGroups.length > 0) {
+      const subsetUpdates: UserDataGroupSubsetUpdate[] = dirtyDataGroups.map((g) => ({
+        dataGroupId: g.id,
+        subsetItemIds: getVisibleSubsetIdsForGroup(g, draftSubsetsByGroupId[g.id] ?? []),
+      }));
+      payload.dataGroupSubsets = subsetUpdates;
+    }
+
+    setSubmitting(true);
+    dismissToast();
+    try {
+      const res = await api.submitExternalUserChanges(selectedUser.loginId, payload);
+      const updated = res.entitlements;
+      setUserDetail(updated);
+
+      const ceilingSet = new Set(firmCeiling?.activeEntitlements ?? updated.assignableCodes);
+      const pendingRemovalsSet = new Set(updated.pendingRemovals ?? []);
+      const nextCheckedCodes = Array.from(
+        new Set([...updated.activeEntitlements, ...updated.pendingEntitlements])
+      ).filter((code) => ceilingSet.has(code) && !pendingRemovalsSet.has(code));
+
+      setCheckedUserCodes(nextCheckedCodes);
+      setInitialCheckedUserCodes(nextCheckedCodes);
+
+      const userLevelAsns = res.assignments.filter((a) => a.targetType === 'USER');
+      setUserAssignments(userLevelAsns);
+
+      const freshMap = buildSubsetsByGroupMap(firmGroups, userLevelAsns);
+      setInitialSubsetsByGroupId(freshMap);
+      setDraftSubsetsByGroupId(freshMap);
+
+      reportSuccess(
+        res.status === 'ACTIVE'
+          ? `Immediately activated all changes for '${selectedUser.loginId}' (4-Eyes OFF).`
+          : `Submitted changes for '${selectedUser.loginId}' as a single Pending Approval request (requires a second MFE_ADMIN_EXT in ${externalFirm}).`
+      );
+      await onDataChanged?.();
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to submit user changes');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const dirtyTabNames = useMemo(() => {
     const names: string[] = [];
@@ -630,13 +637,16 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
     [selectedDataGroupId, isReadOnly, initialSubsetsByGroupId, draftSubsetsByGroupId]
   );
 
-  const isCurrentGroupDirty = useMemo(() => {
-    if (isEffectiveReadOnly || !selectedDataGroupId) return false;
-    return !areStringSetsEqual(
-      draftSubsetsByGroupId[selectedDataGroupId] ?? [],
-      initialSubsetsByGroupId[selectedDataGroupId] ?? []
-    );
-  }, [isEffectiveReadOnly, selectedDataGroupId, draftSubsetsByGroupId, initialSubsetsByGroupId]);
+  const dirtySummaryParts = useMemo(() => {
+    const parts: string[] = [];
+    if (isEntitlementsDirty) parts.push('Workflow Entitlements');
+    if (dirtyDataGroups.length > 0) {
+      parts.push(
+        `${dirtyDataGroups.length} Data Group${dirtyDataGroups.length === 1 ? '' : 's'}`
+      );
+    }
+    return parts;
+  }, [isEntitlementsDirty, dirtyDataGroups]);
 
   const eemsGroups = useMemo(
     () => userDetail?.eemsGroups ?? selectedUser?.eemsGroups ?? [],
@@ -948,12 +958,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                       label={makerCheckerOn ? '4-Eyes ON' : '4-Eyes OFF'}
                     />
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">
-                    {selectedUser.email} &middot; Tenant: <strong>{firmDisplayName}</strong>{' '}
-                    &middot; Region: <strong>{userDetail.region || selectedUser.region}</strong>{' '}
-                    &middot; Firm Ceiling: <strong>{firmAllowedDefinitionsCount}</strong>{' '}
-                    capabilities
-                  </p>
                 </div>
 
                 {/* Right Panel Header Actions: Read-Only Badge, Collapse, Close */}
@@ -1122,30 +1126,15 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                   id="panel-user-entitlements"
                   aria-labelledby="tab-user-entitlements"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h4 className="text-sm font-semibold text-slate-900">
-                        Fine-Grained Workflow Entitlements (<code>user_entitlements</code>)
-                      </h4>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {isReadOnly
-                          ? `Read-only view of active, pending, and firm-ceiling workflow entitlements for ${selectedUser.loginId}.`
-                          : `Filtered strictly to ${firmDisplayName}'s active firm_entitlements ceiling (${firmAllowedDefinitionsCount} delegable actions).`}
-                      </p>
-                    </div>
-                    {!isReadOnly && (
-                      <button
-                        type="button"
-                        disabled={isBusy || isUserDisabled}
-                        onClick={() => void handleSaveUserEntitlements()}
-                        className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                        style={{ backgroundColor: 'var(--org-brand-primary)' }}
-                      >
-                        {makerCheckerOn
-                          ? 'Submit Entitlements for Firm 4-Eyes Approval'
-                          : 'Save & Activate Entitlements Immediately'}
-                      </button>
-                    )}
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">
+                      Fine-Grained Workflow Entitlements (<code>user_entitlements</code>)
+                    </h4>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {isReadOnly
+                        ? `Read-only view of active, pending, and firm-ceiling workflow entitlements for ${selectedUser.loginId}.`
+                        : `Filtered strictly to ${firmDisplayName}'s active firm_entitlements ceiling (${firmAllowedDefinitionsCount} delegable actions).`}
+                    </p>
                   </div>
 
                   {userDetail.pendingMakerId && (
@@ -1241,36 +1230,6 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                             );
                           })}
                         </select>
-
-                        {!isEffectiveReadOnly && isCurrentGroupDirty && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={handleResetCurrentGroupDraft}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                          >
-                            Reset
-                          </button>
-                        )}
-
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            disabled={
-                              isBusy ||
-                              isUserDisabled ||
-                              !activeSubsetGroup ||
-                              activeDraftSubsetIds.length === 0
-                            }
-                            onClick={() => void handleSaveSubsetAssignment()}
-                            className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                            style={{ backgroundColor: 'var(--org-brand-primary)' }}
-                          >
-                            {makerCheckerOn
-                              ? 'Submit Subset for Approval'
-                              : 'Assign Subset Immediately'}
-                          </button>
-                        )}
                       </div>
                     )}
                   </div>
@@ -1548,6 +1507,68 @@ export const FirmUsersAndSubsetsWidget: React.FC<FirmUsersAndSubsetsWidgetProps>
                 </div>
               )}
             </div>
+
+            {/* Pinned User-Level Submit Bar */}
+            {!isReadOnly && (
+              <div
+                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3.5"
+                style={{ backgroundColor: 'var(--org-surface-subtle)' }}
+                data-testid="firm-user-submit-bar"
+              >
+                <div className="min-w-0 flex-1 text-xs">
+                  {invalidEmptyDirtyGroups.length > 0 ? (
+                    <span className="font-medium text-rose-700">
+                      Select at least 1 item in{' '}
+                      <strong>{invalidEmptyDirtyGroups.map((g) => g.name).join(', ')}</strong>{' '}
+                      before submitting.
+                    </span>
+                  ) : hasUnsavedChanges ? (
+                    <span className="inline-flex items-center gap-2 font-medium text-slate-700">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Unsaved changes: <strong>{dirtySummaryParts.join(' & ')}</strong>
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">No unsaved changes</span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!hasUnsavedChanges || isBusy || isUserDisabled}
+                    onClick={handleResetAllChanges}
+                    data-testid="reset-firm-user-changes-btn"
+                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !hasUnsavedChanges ||
+                      isBusy ||
+                      isUserDisabled ||
+                      invalidEmptyDirtyGroups.length > 0
+                    }
+                    onClick={() => void handleSubmitUserChanges()}
+                    data-testid="submit-firm-user-changes-btn"
+                    className="rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-xs transition disabled:cursor-not-allowed disabled:opacity-45"
+                    style={{ backgroundColor: 'var(--org-brand-primary)' }}
+                  >
+                    {submitting
+                      ? 'Submitting...'
+                      : makerCheckerOn
+                        ? 'Submit Changes for Approval'
+                        : 'Save & Activate Changes'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
           </>

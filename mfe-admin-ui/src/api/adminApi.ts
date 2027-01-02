@@ -7,6 +7,8 @@ import type {
   DataGroupVisibilityPolicy,
   DisableUserResponse,
   EntitlementCatalogResponse,
+  ExternalUserChangesRequest,
+  ExternalUserChangesResponse,
   FirmEntitlementsResponse,
   FirmSummary,
   PendingApprovalItem,
@@ -216,6 +218,19 @@ export function createAdminApiClient(config: AdminClientConfig) {
         method: 'PUT',
         body: JSON.stringify({ entitlementCodes }),
       });
+    },
+
+    submitExternalUserChanges(
+      userId: string,
+      payload: ExternalUserChangesRequest
+    ): Promise<ExternalUserChangesResponse> {
+      return request<ExternalUserChangesResponse>(
+        `/api/v1/users/${encodeURIComponent(userId)}/ext-changes`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
     },
 
     listAssignments(filters?: { firmId?: string; userId?: string }): Promise<DataGroupAssignment[]> {

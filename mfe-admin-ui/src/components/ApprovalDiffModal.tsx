@@ -38,6 +38,12 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
   const dgDiff = item.dataGroupDiff;
   const entDiff = item.entitlementDiff;
   const asn = item.assignmentDetail;
+  const asnList =
+    item.assignmentDetails && item.assignmentDetails.length > 0
+      ? item.assignmentDetails
+      : asn
+        ? [asn]
+        : [];
   const dgStaticDataTypes =
     dgDiff?.proposedVersion.staticDataTypes?.length
       ? dgDiff.proposedVersion.staticDataTypes
@@ -381,36 +387,49 @@ export const ApprovalDiffModal: React.FC<ApprovalDiffModalProps> = ({
             </div>
           )}
 
-          {/* 3. DATA GROUP ASSIGNMENT / SUBSET DETAIL */}
-          {asn && (
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-800">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <strong>Target Type:</strong> {asn.targetType}
-                </div>
-                <div>
-                  <strong>Target:</strong>{' '}
-                  {asn.targetType === 'FIRM' ? asn.externalFirm : asn.userId}
-                </div>
-                <div className="sm:col-span-2">
-                  <strong>Data Group:</strong> {asn.dataGroupName} (<code>{asn.dataGroupId}</code>)
-                </div>
-              </div>
-              {asn.subsetItemIds.length > 0 && (
-                <div className="mt-3 border-t border-slate-200 pt-3">
-                  <strong>Assigned Subset Item IDs ({asn.subsetItemIds.length}):</strong>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {asn.subsetItemIds.map((subId) => (
-                      <code
-                        key={subId}
-                        className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800"
-                      >
-                        {subId}
-                      </code>
-                    ))}
-                  </div>
-                </div>
+          {/* 3. DATA GROUP ASSIGNMENT / SUBSET DETAILS (Single or Bundled) */}
+          {asnList.length > 0 && (
+            <div className="space-y-3">
+              {asnList.length > 1 && (
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Data Group Subset Changes ({asnList.length})
+                </h4>
               )}
+              {asnList.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-800"
+                >
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <strong>Target Type:</strong> {entry.targetType}
+                    </div>
+                    <div>
+                      <strong>Target:</strong>{' '}
+                      {entry.targetType === 'FIRM' ? entry.externalFirm : entry.userId}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <strong>Data Group:</strong> {entry.dataGroupName} (
+                      <code>{entry.dataGroupId}</code>)
+                    </div>
+                  </div>
+                  {entry.subsetItemIds.length > 0 && (
+                    <div className="mt-3 border-t border-slate-200 pt-3">
+                      <strong>Assigned Subset Item IDs ({entry.subsetItemIds.length}):</strong>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {entry.subsetItemIds.map((subId) => (
+                          <code
+                            key={subId}
+                            className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800"
+                          >
+                            {subId}
+                          </code>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -760,4 +760,106 @@ class AdminApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode", is("subset-item-hidden-for-region")));
     }
+
+    @Test
+    @DisplayName("External Admin bundled user changes create one approval request per user and reject duplicate submissions")
+    void externalAdminBundledUserChangesAndDuplicatePrevention() throws Exception {
+        // 1. Submit entitlements + Data Group subset together for issuer_emea_baseline (Global_Issuer_PLC has 4-Eyes ON)
+        String bundlePayload = """
+                {
+                  "entitlementCodes": ["ui:action:issuance:create", "ui:action:reports:export"],
+                  "dataGroupSubsets": [
+                    {
+                      "dataGroupId": "DG_EMEA_STANDARD_ISSUER",
+                      "subsetItemIds": ["IA-EMEA-EUROCLEAR"]
+                    }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(put("/api/v1/users/issuer_emea_baseline/ext-changes")
+                        .header("X-User-LoginId", "mfe_admin_ext")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bundlePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("PENDING_APPROVAL")))
+                .andExpect(jsonPath("$.entitlements.pendingEntitlements", hasItem("ui:action:reports:export")));
+
+        // 2. Re-submitting identical bundle is rejected as 409 Conflict (no duplicate pending rows)
+        mockMvc.perform(put("/api/v1/users/issuer_emea_baseline/ext-changes")
+                        .header("X-User-LoginId", "mfe_admin_ext")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bundlePayload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("no-changes-to-submit")));
+
+        // 3. Re-submitting same subset via direct assignment endpoint is also rejected as 409 Conflict
+        mockMvc.perform(post("/api/v1/assignments/data-groups")
+                        .header("X-User-LoginId", "mfe_admin_ext")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "targetType": "USER",
+                                  "userId": "issuer_emea_baseline",
+                                  "dataGroupId": "DG_EMEA_STANDARD_ISSUER",
+                                  "subsetItemIds": ["IA-EMEA-EUROCLEAR"]
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("no-changes-to-submit")));
+
+        // 4. Updating the pending subset replaces the prior pending row instead of creating a duplicate
+        mockMvc.perform(put("/api/v1/users/issuer_emea_baseline/ext-changes")
+                        .header("X-User-LoginId", "mfe_admin_ext")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "dataGroupSubsets": [
+                                    {
+                                      "dataGroupId": "DG_EMEA_STANDARD_ISSUER",
+                                      "subsetItemIds": ["IA-EMEA-EUROCLEAR", "DLR-EMEA-BARCLAYS"]
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("PENDING_APPROVAL")));
+
+        // 5. Pending Approvals queue contains exactly ONE consolidated bundle item for issuer_emea_baseline
+        mockMvc.perform(get("/api/v1/approvals/pending")
+                        .header("X-User-LoginId", "mfe_admin_ext_checker"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')]", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')].recordId", hasItem("USER_BUNDLE:issuer_emea_baseline")))
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')].entityType", hasItem("USER_ACCESS_BUNDLE")))
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')].entitlementDiff.proposedAddCodes[*]", hasItem("ui:action:reports:export")))
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')].assignmentDetails[*]", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')].assignmentDetails[0].subsetItemIds[*]", hasSize(2)));
+
+        // 6. SOD-02 blocks self-approval by the maker
+        mockMvc.perform(post("/api/v1/approvals/USER_BUNDLE:issuer_emea_baseline/approve")
+                        .header("X-User-LoginId", "mfe_admin_ext"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("sod-02-self-approval-denied")));
+
+        // 7. Second firm admin approves the single bundle -> promotes both entitlements and subset atomically
+        mockMvc.perform(post("/api/v1/approvals/USER_BUNDLE:issuer_emea_baseline/approve")
+                        .header("X-User-LoginId", "mfe_admin_ext_checker"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recordId", is("USER_BUNDLE:issuer_emea_baseline")))
+                .andExpect(jsonPath("$.entityType", is("USER_ACCESS_BUNDLE")))
+                .andExpect(jsonPath("$.newStatus", is("ACTIVE")));
+
+        // 8. Verify both entitlements and subset are now ACTIVE and queue is clear for this user
+        mockMvc.perform(get("/api/v1/users/issuer_emea_baseline/entitlements")
+                        .header("X-User-LoginId", "mfe_admin_ext"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeEntitlements", hasItem("ui:action:reports:export")))
+                .andExpect(jsonPath("$.pendingEntitlements", hasSize(0)));
+
+        mockMvc.perform(get("/api/v1/approvals/pending")
+                        .header("X-User-LoginId", "mfe_admin_ext_checker"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.targetUserId == 'issuer_emea_baseline')]", hasSize(0)));
+    }
 }
